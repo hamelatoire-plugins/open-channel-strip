@@ -7,7 +7,7 @@ version = "0.1.0"
 edition = "2021"
 authors = ["hamelatoire"]
 license = "GPL-3.0-or-later"
-description = "A console channel strip: filters, gate, EQ, compressor, saturation and output, with colour themes (VST3 and CLAP)"
+description = "A console channel strip with analog colours: filters, gate, EQ, compressor and output (VST3 and CLAP)"
 
 [lib]
 # `lib` is needed for the standalone binary and for the tests.
@@ -22,13 +22,10 @@ nice-plug = { git = "https://codeberg.org/RustAudio/nice-plug.git", rev = "93940
 nice-plug-egui = { git = "https://codeberg.org/RustAudio/nice-plug.git", rev = "93940e8d43c13c909510db089235f3045b02b6a4" }
 # nice-plug-egui no longer re-exports egui; keep this on the version it uses.
 egui = { version = "0.37", default-features = false, features = ["monochrome_emoji_fonts"] }
-# The colour theme is saved with the plugin state (ADR 0009).
-serde = { version = "1.0", features = ["derive"] }
 
 [dev-dependencies]
 # The allocator nice-plug's `assert_process_allocs` installs, so tests can make the same check.
 nice-assert-no-alloc = "1.0"
-serde_json = "1.0"
 
 [profile.release]
 lto = "thin"

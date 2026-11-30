@@ -40,7 +40,8 @@ pub struct FilterSettings {
     pub freq: f32,
     /// In dB. Only bells and shelves use it.
     pub gain_db: f32,
-    /// Only bells use it: shelves have a fixed slope and the passes are Butterworth.
+    /// The bells' width and the shelves' shape (0.707 is the cookbook's slope of 1, above it
+    /// they overshoot a little). The passes are always Butterworth.
     pub q: f32,
 }
 
@@ -73,13 +74,13 @@ impl Coefs {
             m1: m1 as f32,
             m2: m2 as f32,
         };
-        // Shelves with the cookbook's slope S = 1: the steepest without a bump.
-        let k_shelf = 1.0 / FRAC_1_SQRT_2;
+        let k_butterworth = 1.0 / FRAC_1_SQRT_2;
+        let k_shelf = 1.0 / (settings.q as f64).max(0.3);
         match settings.shape {
             // s² / (s² + s/Q + 1)
-            Shape::HighPass => stage(g, k_shelf, 1.0, -k_shelf, -1.0),
+            Shape::HighPass => stage(g, k_butterworth, 1.0, -k_butterworth, -1.0),
             // 1 / (s² + s/Q + 1)
-            Shape::LowPass => stage(g, k_shelf, 0.0, 0.0, 1.0),
+            Shape::LowPass => stage(g, k_butterworth, 0.0, 0.0, 1.0),
             // A·(s² + s·√A/Q + A) / (A·s² + s·√A/Q + 1)
             Shape::LowShelf => stage(g / a.sqrt(), k_shelf, 1.0, k_shelf * (a - 1.0), a * a - 1.0),
             // A·(A·s² + s·√A/Q + 1) / (s² + s·√A/Q + A)

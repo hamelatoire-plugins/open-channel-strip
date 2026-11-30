@@ -1,22 +1,20 @@
 use nice_plug::prelude::*;
 use nice_plug_egui::EguiEditorState;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
 
+pub mod colour;
 pub mod dynamics;
 mod editor;
 pub mod filter;
 pub mod gate;
-pub mod saturation;
 pub mod stereo;
 pub mod strip;
-pub mod theme;
 
 use dynamics::{gain_to_db, FLOOR_DB};
 use gate::GateSettings;
-use saturation::DriveSettings;
+use colour::Character;
 use strip::{Band, CompressorSettings, Order, Settings, Strip, BANDS, MAX_CHANNELS};
-use theme::Theme;
 
 /// Ratio values at or above this are ∞:1.
 pub const RATIO_INFINITE: f32 = 30.0;
@@ -103,10 +101,10 @@ impl BandParams {
 
 #[derive(Params)]
 pub struct StripParams {
-    /// The window's colours (ADR 0009). Saved with the plugin's state, not a parameter, so it
-    /// comes back with the project and never shows up as automation. Only the editor reads it.
-    #[persist = "theme"]
-    pub theme: Arc<RwLock<Theme>>,
+    /// The console character (ADR 0009): the colour stage's harmonics and tilt, the EQ's curves
+    /// and the compressor's knee and detector.
+    #[id = "colour"]
+    pub colour: EnumParam<Character>,
 
     #[id = "trim"]
     pub trim: FloatParam,
@@ -169,12 +167,11 @@ pub struct StripParams {
     #[id = "order"]
     pub order: EnumParam<OrderParam>,
 
-    #[id = "drive_on"]
-    pub drive_on: BoolParam,
-    #[id = "drive"]
-    pub drive: FloatParam,
-    #[id = "drive_mix"]
-    pub drive_mix: FloatParam,
+    #[id = "colour_on"]
+    pub colour_on: BoolParam,
+    /// How hard the colour stage drives, 0 to 100 %.
+    #[id = "colour_amount"]
+    pub colour_amount: FloatParam,
 
     #[id = "output"]
     pub output: FloatParam,
@@ -273,7 +270,7 @@ fn string_to_pan(text: &str) -> Option<f32> {
 impl Default for StripParams {
     fn default() -> Self {
         Self {
-            theme: Arc::new(RwLock::new(Theme::default())),
+            colour: EnumParam::new("Colour", Character::Clean),
             trim: decibels("Input trim", 0.0, -24.0, 24.0),
             invert: BoolParam::new("Phase invert", false),
             filters_on: BoolParam::new("Filters on", false),
@@ -310,9 +307,8 @@ impl Default for StripParams {
             makeup: decibels("Makeup", 0.0, -12.0, 24.0),
             auto_makeup: BoolParam::new("Auto makeup", false),
             order: EnumParam::new("Order", OrderParam::EqThenCompressor),
-            drive_on: BoolParam::new("Drive on", false),
-            drive: decibels("Drive", 6.0, 0.0, 24.0),
-            drive_mix: percent("Drive mix", 1.0, 1.0),
+            colour_on: BoolParam::new("Colour on", true),
+            colour_amount: percent("Colour amount", 0.0, 1.0),
             output: decibels("Output", 0.0, -24.0, 24.0),
             pan: FloatParam::new("Balance", 0.0, FloatRange::Linear { min: -1.0, max: 1.0 })
                 .with_smoother(SmoothingStyle::Linear(30.0))
@@ -364,7 +360,7 @@ impl StripParams {
                 makeup_db: self.makeup.smoothed.next(),
                 ..self.compressor()
             },
-            drive: DriveSettings { drive_db: self.drive.smoothed.next(), mix: self.drive_mix.smoothed.next() },
+            colour_amount: self.colour_amount.smoothed.next(),
             output_db: self.output.smoothed.next(),
             pan: self.pan.smoothed.next(),
             width: self.width.smoothed.next(),
@@ -399,8 +395,9 @@ impl StripParams {
                 OrderParam::EqThenCompressor => Order::EqThenCompressor,
                 OrderParam::CompressorThenEq => Order::CompressorThenEq,
             },
-            drive_on: self.drive_on.value(),
-            drive: DriveSettings { drive_db: self.drive.value(), mix: self.drive_mix.value() },
+            character: self.colour.value(),
+            colour_on: self.colour_on.value(),
+            colour_amount: self.colour_amount.value(),
             output_db: self.output.value(),
             pan: self.pan.value(),
             width: self.width.value(),
@@ -533,7 +530,7 @@ impl Plugin for OpenChannelStrip {
 impl ClapPlugin for OpenChannelStrip {
     const CLAP_ID: &'static str = "com.hamelatoire.channel-strip";
     const CLAP_DESCRIPTION: Option<&'static str> =
-        Some("A console channel strip: filters, gate, EQ, compressor, drive and output, with colour themes");
+        Some("A console channel strip: filters, gate, EQ, compressor and output, with British, American, Modern, Tube and Tape colours");
     const CLAP_MANUAL_URL: Option<&'static str> = None;
     const CLAP_SUPPORT_URL: Option<&'static str> = None;
     const CLAP_FEATURES: &'static [ClapFeature] = &[
@@ -584,17 +581,6 @@ mod tests {
         assert_eq!(s.compressor, d.compressor);
         assert_eq!(s.gate, d.gate);
         assert_eq!(s.order, d.order);
-    }
-
-    #[test]
-    fn the_theme_is_saved_with_the_state_and_not_automatable() {
-        let params = StripParams::default();
-        params.theme.write().unwrap().base = theme::Base::Light;
-        let saved = params.serialize_fields();
-        assert!(saved.contains_key("theme"));
-        let restored = StripParams::default();
-        restored.deserialize_fields(&saved);
-        assert_eq!(restored.theme.read().unwrap().base, theme::Base::Light);
-        assert!(params.param_map().iter().all(|(id, _, _)| !id.contains("theme")));
+        assert_eq!((s.character, s.colour_on, s.colour_amount), (d.character, d.colour_on, d.colour_amount));
     }
 }

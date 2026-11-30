@@ -4,9 +4,9 @@ status: accepted (built)
 
 # Console signal order, with a faded switch on each section
 
-The strip runs its sections in a fixed order, the one most console channels use: input trim → phase invert → high-pass and low-pass filters → gate/expander → EQ ⇄ compressor → drive → output gain → width and balance (`src/strip.rs`). The filters come before the gate so rumble and hiss don't hold it open, and the drive sits after the dynamics so it rounds off what the compressor lets through. The only order the user can change is the EQ against the compressor, with the Order switch: EQ first makes the compressor react to the EQ'd sound (a bass boost pumps it), compressor first keeps the EQ's moves out of the dynamics.
+The strip runs its sections in a fixed order, the one most console channels use: input trim → phase invert → high-pass and low-pass filters → gate/expander → EQ ⇄ compressor → colour stage → output gain → width and balance (`src/strip.rs`). The filters come before the gate so rumble and hiss don't hold it open, and the colour stage sits after the dynamics, where a console's output transformer would be, so it rounds off what the compressor lets through. The only order the user can change is the EQ against the compressor, with the Order switch: EQ first makes the compressor react to the EQ'd sound (a bass boost pumps it), compressor first keeps the EQ's moves out of the dynamics.
 
-The filters, gate, EQ, compressor and drive each have an on switch, a parameter so it can be automated. Turning a section on or off crossfades it in or out over 10 ms (`strip::FADE_MS`). A fully off section isn't run at all, so with every section off the strip passes the audio bit for bit (`with_every_section_off_it_passes_audio_bit_for_bit`). The input and output sections have no switch: at their defaults they are already transparent.
+The filters, gate, EQ, compressor and colour stage each have an on switch, a parameter so it can be automated. Turning a section on or off crossfades it in or out over 10 ms (`strip::FADE_MS`). A fully off section isn't run at all, so with every section off the strip passes the audio bit for bit (`with_every_section_off_it_passes_audio_bit_for_bit`). The input and output sections have no switch: at their defaults they are already transparent.
 
 ## Considered Options
 

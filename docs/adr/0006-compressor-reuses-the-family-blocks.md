@@ -2,9 +2,9 @@
 status: accepted (built)
 ---
 
-# The compressor reuses the family's blocks, with a fixed knee
+# The compressor reuses the family's blocks
 
-The compressor section is Open Compressor's design built from the same blocks, copied unchanged into `src/dynamics/`: a peak detector per channel, fully linked, the soft-knee gain computer, and the attack and release envelope on the gain reduction in dB. The strip keeps the controls a console compressor has: threshold, ratio (up to ∞), attack, release, makeup and Auto makeup. The knee is fixed at 6 dB, soft enough to sound smooth on a voice or a bus without another knob. Auto makeup is Open Compressor's rule: half the gain reduction the curve applies to a full-scale input.
+The compressor section is Open Compressor's design built from the same blocks, copied unchanged into `src/dynamics/`: a level detector per channel, fully linked, the soft-knee gain computer, and the attack and release envelope on the gain reduction in dB. The strip keeps the controls a console compressor has: threshold, ratio (up to ∞), attack, release, makeup and Auto makeup. There is no knee or detection knob: the colour (ADR 0009) sets them, from a 2 dB knee with peak detection for the American colour to a 12 dB knee with RMS detection for Tube. Clean is a 6 dB knee with peak detection. Auto makeup is Open Compressor's rule: half the gain reduction the curve applies to a full-scale input.
 
 ## Considered Options
 

@@ -1,9 +1,11 @@
 //! The sections wired together in console order (ADR 0003):
 //!
-//! input trim → phase → high-pass and low-pass → gate → EQ ⇄ compressor → drive → output gain
+//! input trim → phase → high-pass and low-pass → gate → EQ ⇄ compressor → colour → output gain
 //! → width and balance.
 //!
-//! The EQ and the compressor can swap places. Every section from the filters to the drive has
+//! The EQ and the compressor can swap places. The colour (ADR 0009) shapes the EQ's curves, the
+//! compressor's knee and detector, and the colour stage. Every section from the filters to the
+//! colour stage has
 //! its own switch, and turning one on or off crossfades over [`FADE_MS`] so it doesn't click.
 
 use crate::dynamics::detector::LevelDetector;
@@ -12,14 +14,12 @@ use crate::dynamics::gain_computer::GainComputer;
 use crate::dynamics::{db_to_gain, FLOOR_DB};
 use crate::filter::{Filter, FilterSettings, Shape};
 use crate::gate::{Gate, GateSettings};
-use crate::saturation::DriveSettings;
+use crate::colour::{Character, ColourStage};
 use crate::stereo;
 
 pub const MAX_CHANNELS: usize = 2;
 /// How long a section's switch takes to fade it in or out.
 pub const FADE_MS: f32 = 10.0;
-/// The compressor's fixed soft knee, in dB (ADR 0006).
-pub const COMPRESSOR_KNEE_DB: f32 = 6.0;
 /// The EQ's bands, in order: low shelf, low mid, high mid, high shelf.
 pub const BANDS: usize = 4;
 
@@ -53,15 +53,16 @@ impl Default for CompressorSettings {
 }
 
 impl CompressorSettings {
-    pub fn curve(&self) -> GainComputer {
-        GainComputer { threshold_db: self.threshold_db, ratio: self.ratio, knee_db: COMPRESSOR_KNEE_DB }
+    /// The static curve, with the colour's knee.
+    pub fn curve(&self, character: Character) -> GainComputer {
+        GainComputer { threshold_db: self.threshold_db, ratio: self.ratio, knee_db: character.profile().knee_db }
     }
 
     /// The makeup gain applied, in dB: the knob's, or with auto makeup half the gain reduction
     /// the curve applies at 0 dBFS (the same rule as Open Compressor's).
-    pub fn makeup(&self) -> f32 {
+    pub fn makeup(&self, character: Character) -> f32 {
         if self.auto_makeup {
-            -0.5 * self.curve().gain_reduction(0.0)
+            -0.5 * self.curve(character).gain_reduction(0.0)
         } else {
             self.makeup_db
         }
@@ -91,8 +92,11 @@ pub struct Settings {
 
     pub order: Order,
 
-    pub drive_on: bool,
-    pub drive: DriveSettings,
+    /// The console character (ADR 0009).
+    pub character: Character,
+    pub colour_on: bool,
+    /// How much of the colour stage, 0 to 1. Zero passes the audio untouched.
+    pub colour_amount: f32,
 
     pub output_db: f32,
     /// -1 (left) to 1 (right).
@@ -123,8 +127,9 @@ impl Default for Settings {
             compressor_on: true,
             compressor: CompressorSettings::default(),
             order: Order::EqThenCompressor,
-            drive_on: false,
-            drive: DriveSettings::default(),
+            character: Character::Clean,
+            colour_on: true,
+            colour_amount: 0.0,
             output_db: 0.0,
             pan: 0.0,
             width: 1.0,
@@ -133,6 +138,11 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// Whether the colour stage runs: it is on, with some amount.
+    pub fn colour_active(&self) -> bool {
+        self.colour_on && self.colour_amount > 0.0
+    }
+
     /// The high-pass filter's settings.
     pub fn high_pass(&self) -> FilterSettings {
         FilterSettings::new(Shape::HighPass, self.high_pass_hz, 0.0, 0.707)
@@ -150,7 +160,9 @@ impl Settings {
             _ => Shape::Bell,
         };
         let b = self.bands[index];
-        FilterSettings::new(shape, b.freq, b.gain_db, b.q)
+        let profile = self.character.profile();
+        let q = if shape == Shape::Bell { profile.bell_q(b.q, b.gain_db) } else { profile.shelf_q };
+        FilterSettings::new(shape, b.freq, b.gain_db, q)
     }
 }
 
@@ -214,17 +226,19 @@ impl Compressor {
     }
 
     /// Compresses one frame and returns the gain reduction, in dB.
-    fn process(&mut self, frame: &mut [f32], settings: &CompressorSettings) -> f32 {
+    fn process(&mut self, frame: &mut [f32], settings: &CompressorSettings, character: Character) -> f32 {
         if self.times != (settings.attack_ms, settings.release_ms) {
             self.times = (settings.attack_ms, settings.release_ms);
             self.ballistics.set_times(settings.attack_ms, settings.release_ms, false);
         }
+        let detection = character.profile().detection;
         let mut level = FLOOR_DB;
         for (detector, &x) in self.detectors.iter_mut().zip(frame.iter()) {
+            detector.set_mode(detection);
             level = level.max(detector.process(x));
         }
-        let reduction = self.ballistics.process(settings.curve().gain_reduction(level));
-        let gain = db_to_gain(reduction + settings.makeup());
+        let reduction = self.ballistics.process(settings.curve(character).gain_reduction(level));
+        let gain = db_to_gain(reduction + settings.makeup(character));
         frame.iter_mut().for_each(|x| *x *= gain);
         reduction
     }
@@ -247,6 +261,7 @@ pub struct Strip {
     bands: [Filter; BANDS],
     gate: Gate,
     compressor: Compressor,
+    colour: ColourStage,
     fades: [Fade; 5],
 }
 
@@ -255,11 +270,11 @@ const FILTERS: usize = 0;
 const GATE: usize = 1;
 const EQ: usize = 2;
 const COMPRESSOR: usize = 3;
-const DRIVE: usize = 4;
+const COLOUR: usize = 4;
 
 impl Strip {
     pub fn new(sample_rate: f32, settings: &Settings) -> Self {
-        let ons = [settings.filters_on, settings.gate_on, settings.eq_on, settings.compressor_on, settings.drive_on];
+        let ons = [settings.filters_on, settings.gate_on, settings.eq_on, settings.compressor_on, settings.colour_active()];
         let mut strip = Self {
             sample_rate,
             settings: *settings,
@@ -268,6 +283,7 @@ impl Strip {
             bands: Default::default(),
             gate: Gate::new(sample_rate),
             compressor: Compressor::new(sample_rate),
+            colour: ColourStage::new(sample_rate),
             fades: ons.map(|on| Fade::new(sample_rate, on)),
         };
         strip.set(settings);
@@ -288,6 +304,7 @@ impl Strip {
             band.set(&settings.band(i), sr);
         }
         self.gate.set(&settings.gate);
+        self.colour.set(settings.character, settings.colour_amount);
     }
 
     pub fn reset(&mut self) {
@@ -296,6 +313,7 @@ impl Strip {
         self.bands.iter_mut().for_each(Filter::reset);
         self.gate.reset();
         self.compressor.reset();
+        self.colour.reset();
     }
 
     /// Processes one frame (one sample of each channel, one or two channels) in place.
@@ -343,14 +361,16 @@ impl Strip {
             } else {
                 let compressor = &mut self.compressor;
                 result.compressor_db =
-                    faded(frame, comp_amount, |frame| compressor.process(frame, &s.compressor)) * comp_amount;
+                    faded(frame, comp_amount, |frame| compressor.process(frame, &s.compressor, s.character)) * comp_amount;
             }
         }
 
-        let amount = self.fades[DRIVE].next(s.drive_on);
+        let amount = self.fades[COLOUR].next(s.colour_active());
+        let colour = &mut self.colour;
         faded(frame, amount, |frame| {
-            let gain = s.drive.gain();
-            frame.iter_mut().for_each(|x| *x = s.drive.process_with_gain(*x, gain));
+            for (c, x) in frame.iter_mut().enumerate() {
+                *x = colour.process(c, *x);
+            }
         });
 
         let output = db_to_gain(s.output_db);
@@ -375,7 +395,7 @@ mod tests {
     const RATE: f32 = 48_000.0;
 
     fn all_off() -> Settings {
-        Settings { filters_on: false, gate_on: false, eq_on: false, compressor_on: false, drive_on: false, ..Settings::default() }
+        Settings { filters_on: false, gate_on: false, eq_on: false, compressor_on: false, colour_on: false, ..Settings::default() }
     }
 
     fn sine(hz: f32, amp: f32, n: usize) -> f32 {
@@ -455,7 +475,7 @@ mod tests {
         let out = peak_db(&s, 1_000.0, 1.0)[0];
         assert!((out - (-15.0)).abs() < 0.5, "{out}");
         let auto = Settings { compressor: CompressorSettings { auto_makeup: true, ..comp }, ..s };
-        assert!((auto.compressor.makeup() - 7.5).abs() < 1e-4);
+        assert!((auto.compressor.makeup(Character::Clean) - 7.5).abs() < 1e-4);
         let out = peak_db(&auto, 1_000.0, 1.0)[0];
         assert!((out - (-7.5)).abs() < 0.5, "{out}");
     }
@@ -475,10 +495,38 @@ mod tests {
     }
 
     #[test]
-    fn drive_section_rounds_peaks_but_keeps_quiet_levels() {
-        let s = Settings { drive_on: true, drive: DriveSettings { drive_db: 12.0, mix: 1.0 }, ..all_off() };
-        assert!(peak_db(&s, 1_000.0, 0.001)[0] - gain_to_db(0.001) > -0.01);
-        assert!(peak_db(&s, 1_000.0, 1.0)[0] < -10.0);
+    fn clean_colour_at_zero_amount_is_bit_for_bit_transparent() {
+        let s = Settings { colour_on: true, colour_amount: 0.0, character: Character::Clean, ..all_off() };
+        let mut strip = Strip::new(RATE, &s);
+        for n in 0..10_000 {
+            let input = [sine(440.0, 0.9, n), sine(97.0, 0.3, n)];
+            let mut frame = input;
+            strip.process(&mut frame);
+            assert_eq!(frame, input);
+        }
+    }
+
+    #[test]
+    fn colour_stage_rounds_peaks_but_keeps_quiet_levels() {
+        for character in Character::ALL {
+            let s = Settings { colour_on: true, colour_amount: 0.8, character, ..all_off() };
+            // Quiet: within the tilt's few dB. Loud: rounded well under full scale.
+            assert!((peak_db(&s, 1_000.0, 0.001)[0] - gain_to_db(0.001)).abs() < 1.0, "{character:?}");
+            assert!(peak_db(&s, 1_000.0, 1.0)[0] < -3.0, "{character:?}");
+        }
+    }
+
+    #[test]
+    fn the_colour_shapes_the_eq_and_the_compressor() {
+        let mut s = Settings::default();
+        s.bands[1] = Band { freq: 1_000.0, gain_db: 12.0, q: 1.0 };
+        let q = |character| Settings { character, ..s }.band(1).q;
+        assert_eq!(q(Character::Clean), 1.0);
+        assert!(q(Character::British) < 1.0, "broader bells");
+        assert!(q(Character::American) > 1.5, "proportional Q narrows a big boost");
+        let knee = |character| s.compressor.curve(character).knee_db;
+        assert!(knee(Character::American) < knee(Character::Clean));
+        assert!(knee(Character::Tube) > knee(Character::Clean));
     }
 
     #[test]
@@ -525,7 +573,8 @@ mod tests {
                 let mut s = Settings {
                     filters_on: n % 2 == 0,
                     gate_on: n % 3 == 0,
-                    drive_on: n % 5 == 0,
+                    colour_amount: if n % 5 == 0 { 0.0 } else { 0.5 },
+                    character: Character::ALL[n % 6],
                     order: if n % 7 == 0 { Order::CompressorThenEq } else { Order::EqThenCompressor },
                     ..Settings::default()
                 };
