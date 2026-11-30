@@ -1,0 +1,160 @@
+# Open Channel Strip
+
+A console-style channel strip in VST3 and CLAP formats (plus Audio Unit on macOS), written in
+Rust with [nice-plug](https://codeberg.org/RustAudio/nice-plug) and egui: filters, a gate, a
+four-band EQ, a compressor, drive and an output section in one plugin, with colour themes.
+
+<img src="docs/screenshots/plugin.png" alt="Open Channel Strip on a drum and chord loop in the family's default colours: input, filters, gate, EQ, compressor, drive and output sections side by side, the filters and EQ response curve under them, and input, gate, gain reduction and output meters on the right" width="760">
+
+The signal runs through the sections in console order:
+
+- **Input:** **Trim** (±24 dB) and **Phase invert**.
+- **Filters:** a **high-pass** (20 Hz to 1 kHz) and a **low-pass** (1 to 20 kHz), each
+  12 dB/oct with its own switch.
+- **Gate:** a downward expander with **Threshold**, **Ratio** (up to ∞, a gate), **Range**,
+  **Attack**, **Hold** and **Release**.
+- **EQ:** a **low shelf**, two **peaking mids** with Q, and a **high shelf**, ±15 dB each.
+- **Compressor:** **Threshold**, **Ratio** (up to ∞:1), **Attack**, **Release** and
+  **Makeup**, or **Auto makeup**, with a 6 dB soft knee.
+- **Drive:** gentle tanh saturation that keeps quiet parts at their level, with a **Mix**.
+- **Output:** **Gain**, **Balance** and stereo **Width** (0 to 200 %).
+
+Every section from the filters to the drive has its own on switch, which fades in and out
+instead of clicking. The **Order** switch puts the EQ before or after the compressor. The window
+shows **input** and **output meters**, the gate's and the compressor's **gain reduction**, and
+the **response curve** of the filters and EQ. Drag the corner to resize it. Drag a knob up or
+down to turn it, hold Shift for fine steps, and double-click to reset it.
+
+## Colours
+
+<img src="docs/screenshots/colours.png" alt="Open Channel Strip in the light theme with the sections colour-coded and the Colours panel open: preset themes, base, accent swatches with a colour picker, and a colour tag for each section" width="760">
+
+**🎨 Colours** in the top bar opens the colour settings:
+
+- **Themes:** Family (the default, like the other plugins), Dark, Light, and Console blue, red,
+  green and amber, in one click.
+- **Base:** the family's navy, a neutral dark, or a light faceplate.
+- **Accent:** six swatches, or any colour from the colour picker. The accent colours the knob
+  arcs, switches, section stripes, response curve and meters.
+- **Sections:** a colour tag for each section, like the knob caps on a console. **Colour-code**
+  gives each its classic colour (green gate, blue EQ, amber compressor, red drive), or pick one
+  per section. Clicking the dot in a section's header moves it to the next colour too.
+
+The colours are saved with the plugin's state, so they come back when you open the project, and
+each instance can have its own: tell the vocal strip from the drum strip at a glance. They
+aren't parameters, so they never show up in automation. Colours that would be hard to see are
+lightened or darkened until they stand out. See
+[ADR 0009](docs/adr/0009-colour-themes-saved-with-the-plugin-state.md).
+
+## How it works
+
+[`src/strip.rs`](src/strip.rs) wires the sections together in order: trim and phase, the
+filters, the gate, the EQ and compressor in the chosen order, the drive, then output gain, width
+and balance. Each section is its own module with its own tests: [`src/filter.rs`](src/filter.rs)
+(trapezoidal state-variable filters with RBJ cookbook responses), [`src/gate.rs`](src/gate.rs),
+[`src/dynamics/`](src/dynamics) (the family's compressor blocks, shared with Open Compressor),
+[`src/saturation.rs`](src/saturation.rs) and [`src/stereo.rs`](src/stereo.rs).
+[`src/theme.rs`](src/theme.rs) turns the colour settings into the palette the editor draws with.
+Everything is allocated before playback starts, so the audio thread never allocates, and the
+strip has no latency.
+
+Decisions behind the design, and the alternatives that were turned down, are recorded in
+[`docs/adr/`](docs/adr). Check there before changing how something works. An ADR marked
+`proposed` isn't built on `main` yet.
+
+## Building
+
+```sh
+cargo xtask bundle channel_strip --release
+```
+
+This writes `target/bundled/ChannelStrip.vst3` and `ChannelStrip.clap`. On Windows, copy them
+to `C:\Program Files\Common Files\VST3` and `C:\Program Files\Common Files\CLAP`, or use the
+installer below.
+
+Every push to `main` and every pull request is built for Windows, Linux and macOS (universal:
+Apple Silicon and Intel) by `.github/workflows/build.yml`. The bundles are attached to each run
+as artifacts. A pull request that only changes the website or documentation (`site/`, `docs/`,
+`.claude/`, `.github/workflows/pages.yml` or any `.md` file) skips the build steps, so its
+required checks pass at once.
+
+The macOS build also has `ChannelStrip.component`, an Audio Unit for Logic, GarageBand and
+other hosts that only load Audio Units. It's the CLAP wrapped with
+[clap-wrapper](https://github.com/free-audio/clap-wrapper), with the CLAP inside it, so it works
+on its own. To build it on a Mac, run `./au/build.sh` after
+`cargo xtask bundle-universal channel_strip --release`. CI checks it with Apple's `auval`.
+
+The macOS builds aren't signed, so macOS blocks them at first. After copying them to
+`~/Library/Audio/Plug-Ins/VST3`, `~/Library/Audio/Plug-Ins/CLAP` and
+`~/Library/Audio/Plug-Ins/Components`, clear the quarantine flag with
+`xattr -dr com.apple.quarantine` on each bundle.
+
+There's also a standalone app:
+
+```sh
+cargo run --release --bin channel-strip-standalone -- --input-device ""
+```
+
+An empty `--input-device` lists the available inputs. Pass one of the names to run it through
+the strip. If WASAPI complains about the buffer size, pass `--sample-rate` and `--period-size`
+to match the interface, such as `--sample-rate 44100 --period-size 1024`.
+
+### Installing on Windows with the wizard
+
+Download `open-channel-strip-<version>-windows-setup.exe` from the
+[latest release](https://github.com/hamelatoire-plugins/open-channel-strip/releases/latest) and
+run it. It asks for administrator rights, then has a checkbox for each format: VST3 goes to
+`C:\Program Files\Common Files\VST3` and CLAP to `C:\Program Files\Common Files\CLAP`. Run it
+again to update. The installer isn't signed, so SmartScreen may warn about it. Choose
+"More info", then "Run anyway".
+
+To build the installer yourself, install [Inno Setup](https://jrsoftware.org/isinfo.php) 6,
+bundle the plugin, then run `installer/windows/build.ps1`:
+
+```powershell
+cargo xtask bundle channel_strip --release
+./installer/windows/build.ps1
+```
+
+It writes the installer to `target/installer/`.
+
+## Tests
+
+```sh
+cargo test --lib
+```
+
+The tests check each section on its own and in the strip: the filters' -3 dB cutoffs and
+12 dB/oct slopes, the bells' and shelves' gains, and that the drawn response matches the
+measured one; the expander's curve, range, hold, and that low notes don't make it chatter; the
+compressor's curve (against the published soft-knee formula), its time constants and auto
+makeup; that the drive keeps quiet levels and adds harmonics with drive; width and balance;
+that with every section off the strip passes audio bit for bit, that switching a section fades
+instead of clicking, that swapping the EQ and compressor changes what the compressor hears, and
+that processing never allocates. The colour tests check that the default is the family's
+palette, that text and every accent and tag (custom colours included) are readable on every
+base, and that a theme survives saving and loading, older saves included.
+
+## Releases
+
+To publish a [release](https://github.com/hamelatoire-plugins/open-channel-strip/releases), add
+a label to the pull request before merging it:
+
+| Label           | Example         |
+| --------------- | --------------- |
+| `release:patch` | 0.1.4 → 0.1.5   |
+| `release:minor` | 0.1.4 → 0.2.0   |
+| `release:major` | 0.1.4 → 1.0.0   |
+
+A merge without one of these labels publishes nothing. The release has the VST3 and CLAP
+bundles for Windows, Linux and macOS attached, the Audio Unit in the macOS zip, and the Windows
+installer. To publish a specific version, push a tag such as `v0.2.0`. See
+[ADR 0011](docs/adr/0011-release-label-on-the-pull-request.md).
+
+After a release, run `/update-website` in Claude Code. The skill in
+`.claude/skills/update-website/` compares the site in `site/` with what the release contains,
+then opens a pull request for whatever is out of date.
+
+## Licence
+
+GPL-3.0-or-later; see `COPYING`.

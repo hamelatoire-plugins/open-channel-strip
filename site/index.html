@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Open Channel Strip: a free console channel strip plugin</title>
+  <meta name="description" content="A free, open-source console channel strip plugin: filters, gate, four-band EQ, compressor, drive and output in one, with colour themes, in VST3 and CLAP formats for Windows, macOS and Linux, and as an Audio Unit on macOS.">
+  <meta property="og:title" content="Open Channel Strip">
+  <meta property="og:description" content="A free, open-source console channel strip plugin: filters, gate, four-band EQ, compressor, drive and output in one, with colour themes, in VST3 and CLAP formats for Windows, macOS and Linux, and as an Audio Unit on macOS.">
+  <meta property="og:image" content="screenshots/plugin.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="wrap top">
+    <a class="brand" href="./"><span class="brand-mark" aria-hidden="true"></span>Open Channel Strip</a>
+    <nav>
+      <a class="hub" href="https://hamelatoire-plugins.github.io/">&larr; All plugins</a>
+      <a href="#features">Features</a>
+      <a href="#colours">Colours</a>
+      <a href="#download">Download</a>
+      <a href="https://github.com/hamelatoire-plugins/open-channel-strip">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="wrap hero">
+      <div>
+        <h1>Open Channel Strip</h1>
+        <p class="lede">A free console channel strip for your DAW. Clean up, shape and control a
+          track with one plugin: filters, a gate, a four-band EQ, a compressor, gentle drive and
+          an output section, in the order a mixing desk runs them. Then make it yours with colour
+          themes.</p>
+        <ul class="tags">
+          <li>VST3</li>
+          <li>CLAP</li>
+          <li>Audio Unit</li>
+          <li>Windows</li>
+          <li>macOS</li>
+          <li>Linux</li>
+          <li>Free and open source (GPL)</li>
+        </ul>
+        <div class="actions">
+          <a class="button primary" href="#download">Download</a>
+          <a class="button" href="https://github.com/hamelatoire-plugins/open-channel-strip">Source on GitHub</a>
+        </div>
+      </div>
+      <figure class="shot">
+        <img src="screenshots/plugin.png"
+             alt="Open Channel Strip on a drum and chord loop in the family's default colours: input, filters, gate, EQ, compressor, drive and output sections side by side, the filters and EQ response curve under them, and input, gate, gain reduction and output meters on the right">
+        <figcaption>A drum and chord loop through every section, in the default colours</figcaption>
+      </figure>
+    </div>
+
+    <section id="features">
+      <div class="wrap">
+        <h2>What it does</h2>
+        <p class="sub">Seven sections in console order, each section with its own switch.</p>
+        <div class="grid">
+          <div class="card">
+            <h3>Input</h3>
+            <p>Trim the level by &plusmn;24&nbsp;dB before anything else, and flip the phase of a mic that fights another one.</p>
+          </div>
+          <div class="card">
+            <h3>Filters</h3>
+            <p>A high-pass from 20&nbsp;Hz to 1&nbsp;kHz for rumble and a low-pass from 1 to 20&nbsp;kHz for hiss, 12&nbsp;dB per octave, each with its own switch.</p>
+          </div>
+          <div class="card">
+            <h3>Gate</h3>
+            <p>A downward expander with threshold, ratio up to a hard gate, range, attack, hold and release, for spill and noise between notes.</p>
+          </div>
+          <div class="card">
+            <h3>Four-band EQ</h3>
+            <p>A low shelf, two peaking mids with Q, and a high shelf, &plusmn;15&nbsp;dB each, drawn as a response curve with the filters.</p>
+          </div>
+          <div class="card">
+            <h3>Compressor</h3>
+            <p>Threshold, ratio up to &infin;:1, attack, release and makeup or auto makeup, with a smooth 6&nbsp;dB knee. Put it before or after the EQ.</p>
+          </div>
+          <div class="card">
+            <h3>Drive</h3>
+            <p>Gentle saturation that rounds off the peaks for warmth while quiet parts keep their level, with a dry/wet mix.</p>
+          </div>
+          <div class="card">
+            <h3>Output</h3>
+            <p>Output gain, a balance control that never boosts, and stereo width from mono to twice as wide.</p>
+          </div>
+          <div class="card">
+            <h3>See it work</h3>
+            <p>Input and output meters, the gate&rsquo;s and the compressor&rsquo;s gain reduction, and the EQ curve. Switching a section fades instead of clicking.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="colours">
+      <div class="wrap">
+        <h2>Your colours</h2>
+        <p class="sub">Open <strong>Colours</strong> in the top bar to restyle the whole window: knobs, switches, section headers, the EQ curve and the meters.</p>
+        <figure class="shot">
+          <img src="screenshots/colours.png"
+               alt="Open Channel Strip in the light theme with the sections colour-coded and the Colours panel open: preset themes, base, accent swatches with a colour picker, and a colour tag for each section">
+          <figcaption>The light theme with colour-coded sections, and the Colours panel</figcaption>
+        </figure>
+        <div class="grid">
+          <div class="card">
+            <h3>Themes</h3>
+            <p>Family (the default, like the other plugins), Dark, Light, and console blue, red, green and amber, in one click.</p>
+          </div>
+          <div class="card">
+            <h3>Any accent</h3>
+            <p>Pick a swatch or any colour from the colour picker. Colours that would be hard to see are adjusted until they stand out.</p>
+          </div>
+          <div class="card">
+            <h3>Colour-coded sections</h3>
+            <p>Give each section its own colour tag, like the knob caps on a console, or colour-code them all the classic way in one click.</p>
+          </div>
+          <div class="card">
+            <h3>Saved with your project</h3>
+            <p>The colours come back when you open the project, and each instance keeps its own, so the vocal strip and the drum strip look different. They never clutter your automation.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="formats">
+      <div class="wrap">
+        <h2>Formats</h2>
+        <p class="sub">All three formats run the same strip.</p>
+        <div class="grid">
+          <div class="card">
+            <h3>VST3</h3>
+            <p>For most DAWs: Ableton Live, Cubase, Studio One, Reaper, FL Studio, Bitwig and more.</p>
+          </div>
+          <div class="card">
+            <h3>CLAP</h3>
+            <p>For DAWs with CLAP support, such as Bitwig, Reaper and Studio One.</p>
+          </div>
+          <div class="card">
+            <h3>Audio Unit</h3>
+            <p>For Logic Pro and GarageBand on macOS, which only load Audio Units.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="download">
+      <div class="wrap">
+        <h2>Download</h2>
+        <p class="sub">Every download comes from the
+          <a href="https://github.com/hamelatoire-plugins/open-channel-strip/releases/latest">latest release on GitHub</a>.</p>
+
+        <!--
+          Each link with data-asset points at releases/latest/download/<asset>, so it works with
+          no script. download.js checks the latest release: if there isn't one, the links fall
+          back to the releases page; if there is, links to files it doesn't have are hidden, and
+          links with data-asset-pattern (file names that carry the version) are filled in.
+          A link with data-fallback stays, pointing at the latest release page, when the file
+          isn't found.
+        -->
+        <div class="grid">
+          <div class="card platform">
+            <h3>Windows <small>64-bit</small></h3>
+            <ul class="files">
+              <li>
+                <a data-asset-pattern="-windows-setup\.exe$" data-fallback
+                   href="https://github.com/hamelatoire-plugins/open-channel-strip/releases/latest">
+                  <strong>Installer</strong><span>Installs the VST3 and CLAP plugins</span></a>
+              </li>
+              <li>
+                <a data-asset="open-channel-strip-plugins-windows.zip"
+                   href="https://github.com/hamelatoire-plugins/open-channel-strip/releases/latest/download/open-channel-strip-plugins-windows.zip">
+                  <strong>VST3 and CLAP</strong><span>open-channel-strip-plugins-windows.zip</span></a>
+              </li>
+            </ul>
+          </div>
+          <div class="card platform">
+            <h3>macOS <small>Apple Silicon and Intel</small></h3>
+            <ul class="files">
+              <li>
+                <a data-asset="open-channel-strip-plugins-macos-universal.zip"
+                   href="https://github.com/hamelatoire-plugins/open-channel-strip/releases/latest/download/open-channel-strip-plugins-macos-universal.zip">
+                  <strong>VST3, CLAP and Audio Unit</strong><span>open-channel-strip-plugins-macos-universal.zip</span></a>
+              </li>
+            </ul>
+          </div>
+          <div class="card platform">
+            <h3>Linux <small>x86-64</small></h3>
+            <ul class="files">
+              <li>
+                <a data-asset="open-channel-strip-plugins-linux.zip"
+                   href="https://github.com/hamelatoire-plugins/open-channel-strip/releases/latest/download/open-channel-strip-plugins-linux.zip">
+                  <strong>VST3 and CLAP</strong><span>open-channel-strip-plugins-linux.zip</span></a>
+              </li>
+            </ul>
+          </div>
+        </div>
+
+        <p class="release-note" id="release-note">Can't find your file? See
+          <a href="https://github.com/hamelatoire-plugins/open-channel-strip/releases">all releases</a>.</p>
+
+        <div class="install">
+          <h3>Installing the plugins</h3>
+          <p>On Windows, the installer puts the plugins in the right folders for you. Otherwise,
+            unzip and copy the <code>.vst3</code> and <code>.clap</code> bundles into your plugin
+            folders, then rescan plugins in your DAW. On macOS, the Audio Unit
+            (<code>.component</code>) goes in <code>~/Library/Audio/Plug-Ins/Components</code>.</p>
+          <table>
+            <thead>
+              <tr><th>System</th><th>VST3</th><th>CLAP</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Windows</td><td><code>C:\Program Files\Common Files\VST3</code></td><td><code>C:\Program Files\Common Files\CLAP</code></td></tr>
+              <tr><td>macOS</td><td><code>~/Library/Audio/Plug-Ins/VST3</code></td><td><code>~/Library/Audio/Plug-Ins/CLAP</code></td></tr>
+              <tr><td>Linux</td><td><code>~/.vst3</code></td><td><code>~/.clap</code></td></tr>
+            </tbody>
+          </table>
+          <p>The macOS builds aren't signed, so macOS blocks them at first. After copying them,
+            clear the quarantine flag with <code>xattr -dr com.apple.quarantine</code> on each
+            bundle.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      Open Channel Strip is free software under the
+      <a href="https://github.com/hamelatoire-plugins/open-channel-strip/blob/main/COPYING">GPL-3.0-or-later</a>.
+      Source, issues and build instructions are on
+      <a href="https://github.com/hamelatoire-plugins/open-channel-strip">GitHub</a>.
+      It's one of the free <a href="https://hamelatoire-plugins.github.io/">Hamelatoire audio plugins</a>.
+      VST is a trademark of Steinberg Media Technologies GmbH.
+    </div>
+  </footer>
+
+  <script src="download.js" defer></script>
+</body>
+</html>
