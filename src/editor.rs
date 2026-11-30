@@ -1,7 +1,7 @@
 use crate::dynamics::FLOOR_DB;
 use crate::filter::Coefs;
 use crate::strip::{Order, BANDS};
-use crate::theme::{Accent, Base, Palette, Section, Tag, Theme, PRESETS};
+use crate::colour::Character;
 use crate::{OrderParam, Shared, StripParams};
 use egui::{self, Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Shape, Stroke, StrokeKind, Vec2};
 use nice_plug::{context::gui::GuiContext, editor::dpi::LogicalSize, prelude::*};
@@ -31,6 +31,70 @@ const GRAPH_MAX_HZ: f32 = 20_000.0;
 
 pub type Editor = EguiEditor<StripEditor>;
 
+/// Every colour the window draws with: the family's navy and blue.
+struct Palette {
+    background: Color32,
+    panel: Color32,
+    /// Behind meters and graphs.
+    well: Color32,
+    grid: Color32,
+    text: Color32,
+    label: Color32,
+    dim: Color32,
+    knob: Color32,
+    knob_hover: Color32,
+    pointer: Color32,
+    accent: Color32,
+    /// Meter colours near and over full scale.
+    warn: Color32,
+    hot: Color32,
+    /// The gain reduction meters.
+    reduction: Color32,
+}
+
+const PALETTE: Palette = Palette {
+    background: Color32::from_rgb(18, 22, 28),
+    panel: Color32::from_rgb(27, 34, 43),
+    well: Color32::from_rgb(13, 17, 23),
+    grid: Color32::from_rgb(44, 53, 66),
+    text: Color32::from_gray(225),
+    label: Color32::from_rgb(130, 142, 158),
+    dim: Color32::from_gray(88),
+    knob: Color32::from_gray(55),
+    knob_hover: Color32::from_gray(70),
+    pointer: Color32::WHITE,
+    accent: Color32::from_rgb(72, 176, 235),
+    warn: Color32::from_rgb(230, 200, 80),
+    hot: Color32::from_rgb(235, 80, 70),
+    reduction: Color32::from_rgb(240, 130, 70),
+};
+
+/// The sections, in the order they appear.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Section {
+    Input,
+    Filters,
+    Gate,
+    Eq,
+    Compressor,
+    Colour,
+    Output,
+}
+
+impl Section {
+    fn title(self) -> &'static str {
+        match self {
+            Section::Input => "INPUT",
+            Section::Filters => "FILTERS",
+            Section::Gate => "GATE",
+            Section::Eq => "EQ",
+            Section::Compressor => "COMPRESSOR",
+            Section::Colour => "COLOUR",
+            Section::Output => "OUTPUT",
+        }
+    }
+}
+
 pub fn default_state() -> Arc<EguiEditorState> {
     EguiEditorState::from_size(WINDOW_SIZE, 1.0)
 }
@@ -40,7 +104,7 @@ pub fn create(editor_state: Arc<EguiEditorState>, params: Arc<StripParams>, shar
         editor_state,
         RepaintNotifier::new(),
         EguiNiceSettings::new().with_resize_hint(ResizeHint::resizable().with_min_logical_size(MIN_SIZE)),
-        StripEditor { params, shared, gui: None, meters: Meters::default(), applied: None, colours_open: false },
+        StripEditor { params, shared, gui: None, meters: Meters::default() },
     )
 }
 
@@ -80,20 +144,16 @@ pub struct StripEditor {
     /// Only set while the window is open.
     gui: Option<GuiContext>,
     meters: Meters,
-    /// The theme egui's own widgets were last styled with.
-    applied: Option<Theme>,
-    /// Whether the colour settings are showing.
-    colours_open: bool,
 }
 
-/// Styles egui's own widgets (buttons, combo boxes, the colour picker) to match the palette.
+/// Styles egui's own widgets (the buttons) to match the palette.
 fn apply_style(ctx: &egui::Context, palette: &Palette) {
     let mut style = (*ctx.global_style()).clone();
-    let mut visuals = if palette.dark { egui::Visuals::dark() } else { egui::Visuals::light() };
+    let mut visuals = egui::Visuals::dark();
     visuals.panel_fill = palette.background;
     visuals.window_fill = palette.panel;
     visuals.extreme_bg_color = palette.well;
-    visuals.selection.bg_fill = palette.accent.gamma_multiply(if palette.dark { 0.6 } else { 0.8 });
+    visuals.selection.bg_fill = palette.accent.gamma_multiply(0.6);
     visuals.selection.stroke = Stroke::new(1.0, palette.text);
     visuals.widgets.noninteractive.fg_stroke.color = palette.text;
     visuals.widgets.inactive.fg_stroke.color = palette.text;
@@ -104,12 +164,12 @@ fn apply_style(ctx: &egui::Context, palette: &Palette) {
 impl NiceEguiApp for StripEditor {
     fn build(
         &mut self,
-        _ctx: egui::Context,
+        ctx: egui::Context,
         gui: GuiContext,
         _frame: &mut nice_plug_egui::Frame,
     ) -> Result<(), nice_plug_egui::baseview::HandlerError> {
+        apply_style(&ctx, &PALETTE);
         self.gui = Some(gui);
-        self.applied = None;
         Ok(())
     }
 
@@ -126,27 +186,14 @@ impl NiceEguiApp for StripEditor {
         self.meters.update(shared);
         ui.ctx().request_repaint();
 
-        // The theme lives in the plugin's state, so the host saves it with the project.
-        let theme = params.theme.read().map(|t| *t).unwrap_or_default();
-        let palette = theme.palette();
-        if self.applied != Some(theme) {
-            apply_style(ui.ctx(), &palette);
-            self.applied = Some(theme);
-        }
-        let mut edited = theme;
-        let p = &palette;
+        let p = &PALETTE;
         let meters = &self.meters;
-        let colours_open = &mut self.colours_open;
 
         ResizableWindow::new("resize")
             .min_size(Vec2::new(MIN_SIZE.width, MIN_SIZE.height))
             .show(ui, |ui| {
                 egui::Frame::default().fill(p.background).inner_margin(10.0).show(ui, |ui| {
-                    top_bar(ui, setter, params, p, colours_open);
-                    if *colours_open {
-                        ui.add_space(6.0);
-                        colour_settings(ui, &mut edited, p);
-                    }
+                    top_bar(ui, setter, params, p);
                     ui.add_space(8.0);
 
                     let full = ui.available_rect_before_wrap();
@@ -158,17 +205,11 @@ impl NiceEguiApp for StripEditor {
                     let graph_rect = Rect::from_min_max(Pos2::new(left.left(), left.bottom() - graph_height), left.max);
                     let sections = Rect::from_min_max(left.min, Pos2::new(left.right(), graph_rect.top() - gap));
 
-                    strip_sections(ui, setter, sections, params, &mut edited, p);
+                    strip_sections(ui, setter, sections, params, p);
                     response_graph(ui, graph_rect, params, shared, p);
                     meter_bridge(ui, meters_rect, meters, shared, p);
                 });
             });
-
-        if edited != theme {
-            if let Ok(mut stored) = params.theme.write() {
-                *stored = edited;
-            }
-        }
     }
 }
 
@@ -178,19 +219,23 @@ fn set<P: Param>(setter: &ParamSetter, param: &P, value: P::Plain) {
     setter.end_set_parameter(param);
 }
 
-fn top_bar(ui: &mut egui::Ui, setter: &ParamSetter, params: &StripParams, p: &Palette, colours_open: &mut bool) {
+fn top_bar(ui: &mut egui::Ui, setter: &ParamSetter, params: &StripParams, p: &Palette) {
     ui.horizontal(|ui| {
         ui.label(RichText::new("OPEN CHANNEL STRIP").size(17.0).strong().color(p.text));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let text = if *colours_open { "Hide colours" } else { "🎨 Colours" };
+        ui.add_space(24.0);
+        let hover = "The console's character: it sets the colour stage's harmonics and tilt, the EQ's curves and the compressor's knee and detector";
+        ui.label(RichText::new("Colour").color(p.label)).on_hover_text(hover);
+        let current = params.colour.value();
+        for character in Character::ALL {
             if ui
-                .add_sized([110.0, 22.0], egui::Button::selectable(*colours_open, text))
-                .on_hover_text("Change the window's colours. They are saved with your project.")
+                .add_sized([76.0, 22.0], egui::Button::selectable(current == character, character.name()))
+                .on_hover_text(character.description())
                 .clicked()
             {
-                *colours_open = !*colours_open;
+                set(setter, &params.colour, character);
             }
-            ui.add_space(16.0);
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let order = params.order.value();
             let hover = "Whether the EQ shapes the sound before the compressor hears it, or after";
             for (value, text) in [(OrderParam::CompressorThenEq, "COMP > EQ"), (OrderParam::EqThenCompressor, "EQ > COMP")] {
@@ -201,87 +246,6 @@ fn top_bar(ui: &mut egui::Ui, setter: &ParamSetter, params: &StripParams, p: &Pa
             ui.label(RichText::new("Order").color(p.label)).on_hover_text(hover);
         });
     });
-}
-
-/// The colour settings: preset themes, the base, the accent (with a colour picker for a
-/// custom one) and each section's tag.
-fn colour_settings(ui: &mut egui::Ui, theme: &mut Theme, p: &Palette) {
-    egui::Frame::default().fill(p.panel).corner_radius(6.0).inner_margin(10.0).show(ui, |ui| {
-        ui.spacing_mut().item_spacing = Vec2::new(6.0, 8.0);
-        ui.horizontal(|ui| {
-            ui.add_sized([70.0, 22.0], egui::Label::new(RichText::new("Themes").color(p.label)));
-            for (name, base, accent) in PRESETS {
-                let selected = theme.base == base && theme.accent == accent;
-                if ui.add(egui::Button::selectable(selected, name)).clicked() {
-                    theme.base = base;
-                    theme.accent = accent;
-                }
-            }
-            ui.add_space(12.0);
-            if ui.button("Reset").on_hover_text("Back to the family's colours").clicked() {
-                *theme = Theme::default();
-            }
-        });
-        ui.horizontal(|ui| {
-            ui.add_sized([70.0, 22.0], egui::Label::new(RichText::new("Base").color(p.label)));
-            for base in Base::ALL {
-                if ui.add(egui::Button::selectable(theme.base == base, base.name())).clicked() {
-                    theme.base = base;
-                }
-            }
-            ui.add_space(18.0);
-            ui.label(RichText::new("Accent").color(p.label));
-            for accent in Accent::ALL {
-                let colour = Theme { accent, ..*theme }.accent_colour();
-                if swatch(ui, colour, theme.accent == accent, p).on_hover_text(accent.name()).clicked() {
-                    theme.accent = accent;
-                }
-            }
-            let before = theme.custom;
-            egui::widgets::color_picker::color_edit_button_srgb(ui, &mut theme.custom)
-                .on_hover_text("Pick any accent colour");
-            if theme.custom != before {
-                theme.accent = Accent::Custom;
-            }
-        });
-        ui.horizontal(|ui| {
-            ui.add_sized([70.0, 22.0], egui::Label::new(RichText::new("Sections").color(p.label)));
-            let mut coded = theme.colour_coded();
-            if ui
-                .add(egui::Button::selectable(coded, "Colour-code"))
-                .on_hover_text("Give each section the colour a classic console uses for it")
-                .clicked()
-            {
-                coded = !coded;
-                theme.set_colour_coded(coded);
-            }
-            ui.add_space(8.0);
-            for section in Section::ALL {
-                let tag = &mut theme.tags[section as usize];
-                ui.label(RichText::new(section.title()).size(11.0).color(p.label));
-                egui::ComboBox::from_id_salt(section.title())
-                    .width(74.0)
-                    .selected_text(RichText::new(tag.name()).color(p.section(section)))
-                    .show_ui(ui, |ui| {
-                        for option in Tag::ALL {
-                            ui.selectable_value(tag, option, option.name());
-                        }
-                    });
-            }
-        });
-    });
-}
-
-fn swatch(ui: &mut egui::Ui, colour: Color32, selected: bool, p: &Palette) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::click());
-    let painter = ui.painter();
-    painter.circle_filled(rect.center(), 8.0, colour);
-    if selected {
-        painter.circle_stroke(rect.center(), 10.5, Stroke::new(2.0, p.text));
-    } else if response.hovered() {
-        painter.circle_stroke(rect.center(), 10.5, Stroke::new(1.0, p.label));
-    }
-    response
 }
 
 /// What a section's box holds.
@@ -299,7 +263,7 @@ const LAYOUT: [Layout; 7] = [
     Layout { section: Section::Gate, weight: 1.9, columns: 2, rows: 3 },
     Layout { section: Section::Eq, weight: 2.7, columns: 3, rows: 4 },
     Layout { section: Section::Compressor, weight: 1.9, columns: 2, rows: 3 },
-    Layout { section: Section::Drive, weight: 1.15, columns: 1, rows: 3 },
+    Layout { section: Section::Colour, weight: 1.15, columns: 1, rows: 3 },
     Layout { section: Section::Output, weight: 1.15, columns: 1, rows: 3 },
 ];
 
@@ -310,7 +274,7 @@ enum Cell<'a> {
     Empty,
 }
 
-fn strip_sections(ui: &mut egui::Ui, setter: &ParamSetter, rect: Rect, params: &StripParams, theme: &mut Theme, p: &Palette) {
+fn strip_sections(ui: &mut egui::Ui, setter: &ParamSetter, rect: Rect, params: &StripParams, p: &Palette) {
     let gap = 6.0;
     let total: f32 = LAYOUT.iter().map(|l| l.weight).sum();
     let unit = (rect.width() - gap * (LAYOUT.len() - 1) as f32) / total;
@@ -370,7 +334,7 @@ fn strip_sections(ui: &mut egui::Ui, setter: &ParamSetter, rect: Rect, params: &
             Section::Compressor => (
                 Some(&params.compressor_on),
                 vec![
-                    Cell::Knob(&params.threshold, "THRESHOLD", "The level where compression starts (6 dB soft knee)"),
+                    Cell::Knob(&params.threshold, "THRESHOLD", "The level where compression starts. The colour sets the knee"),
                     Cell::Knob(&params.ratio, "RATIO", "How much the level over the threshold is turned down"),
                     Cell::Knob(&params.attack, "ATTACK", "How fast the gain reduction starts"),
                     Cell::Knob(&params.release, "RELEASE", "How fast it lets go"),
@@ -382,11 +346,16 @@ fn strip_sections(ui: &mut egui::Ui, setter: &ParamSetter, rect: Rect, params: &
                     Cell::Toggle(&params.auto_makeup, "AUTO", "Sets the makeup gain from the threshold and ratio"),
                 ],
             ),
-            Section::Drive => (
-                Some(&params.drive_on),
+            Section::Colour => (
+                Some(&params.colour_on),
                 vec![
-                    Cell::Knob(&params.drive, "DRIVE", "Rounds off the peaks for warmth. Quiet parts keep their level"),
-                    Cell::Knob(&params.drive_mix, "MIX", "The driven sound against the clean one"),
+                    Cell::Knob(
+                        &params.colour_amount,
+                        "AMOUNT",
+                        "How hard the colour stage drives: its harmonics, low bump and top. At 0 % it is untouched",
+                    ),
+                    // The character's name, drawn below.
+                    Cell::Empty,
                     Cell::Empty,
                 ],
             ),
@@ -399,7 +368,7 @@ fn strip_sections(ui: &mut egui::Ui, setter: &ParamSetter, rect: Rect, params: &
                 ],
             ),
         };
-        section_box(ui, setter, area, layout, bypass, &cells, params, theme, p);
+        section_box(ui, setter, area, layout, bypass, &cells, params, p);
     }
 }
 
@@ -412,11 +381,10 @@ fn section_box(
     bypass: Option<&BoolParam>,
     cells: &[Cell],
     params: &StripParams,
-    theme: &mut Theme,
     p: &Palette,
 ) {
     let section = layout.section;
-    let colour = p.section(section);
+    let colour = p.accent;
     let on = bypass.is_none_or(|b| b.value());
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 6.0, p.panel);
@@ -428,19 +396,8 @@ fn section_box(
     );
 
     let header = Rect::from_min_size(rect.min + Vec2::new(0.0, 4.0), Vec2::new(rect.width(), 28.0));
-    // Clicking the dot moves to the next tag colour.
-    let dot = Pos2::new(header.left() + 11.0, header.center().y);
-    let dot_response = ui
-        .interact(Rect::from_center_size(dot, Vec2::splat(16.0)), ui.scope_id().with(("tag", section.title())), Sense::click())
-        .on_hover_text(format!("Colour tag: {}. Click for the next one", theme.tag(section).name()));
-    if dot_response.clicked() {
-        let tag = &mut theme.tags[section as usize];
-        let next = (Tag::ALL.iter().position(|t| t == tag).unwrap_or(0) + 1) % Tag::ALL.len();
-        *tag = Tag::ALL[next];
-    }
-    painter.circle_filled(dot, if dot_response.hovered() { 5.0 } else { 4.0 }, colour);
     painter.text(
-        Pos2::new(dot.x + 9.0, header.center().y),
+        Pos2::new(header.left() + 10.0, header.center().y),
         Align2::LEFT_CENTER,
         section.title(),
         FontId::proportional(11.5),
@@ -486,6 +443,15 @@ fn section_box(
         );
         toggle(ui, setter, &params.high_pass_on, "HP", "Turns the high-pass filter on or off", on, colour, left, p);
         toggle(ui, setter, &params.low_pass_on, "LP", "Turns the low-pass filter on or off", on, colour, right, p);
+    }
+    // The colour section names its character, which the top bar picks.
+    if section == Section::Colour {
+        let character = params.colour.value();
+        let centre = Pos2::new(body.center().x, body.top() + cell_h * 1.25);
+        painter.text(centre, Align2::CENTER_CENTER, character.name().to_uppercase(), FontId::proportional(14.0), if on { colour } else { p.dim });
+        let active = on && params.colour_amount.value() > 0.0;
+        let note = if active { "active" } else if on { "turn up the amount" } else { "bypassed" };
+        painter.text(centre + Vec2::new(0.0, 18.0), Align2::CENTER_CENTER, note, FontId::proportional(10.5), p.label);
     }
 }
 
@@ -539,18 +505,10 @@ fn toggle(ui: &mut egui::Ui, setter: &ParamSetter, param: &BoolParam, label: &st
     };
     painter.rect_filled(rect, 4.0, fill);
     painter.rect_stroke(rect, 4.0, Stroke::new(1.0, p.grid), StrokeKind::Inside);
-    let text = if lit && enabled { text_on(colour) } else { p.label };
+    let text = if lit && enabled { p.background } else { p.label };
     painter.text(rect.center(), Align2::CENTER_CENTER, label, FontId::proportional(12.0), text);
 }
 
-/// Black or white, whichever reads better on a colour.
-fn text_on(colour: Color32) -> Color32 {
-    if crate::theme::luminance(colour) > 0.3 {
-        Color32::from_gray(15)
-    } else {
-        Color32::WHITE
-    }
-}
 
 /// A knob with its name and value under it. Drag up and down to turn it (hold Shift for fine
 /// steps), double-click to reset it.
@@ -656,7 +614,7 @@ fn response_graph(ui: &mut egui::Ui, rect: Rect, params: &StripParams, shared: &
     if settings.eq_on {
         stages.extend((0..BANDS).map(|i| Coefs::design(&settings.band(i), sample_rate)));
     }
-    let colour = p.section(Section::Eq);
+    let colour = p.accent;
     let points: Vec<Pos2> = (0..=(plot.width() as usize / 2))
         .map(|i| {
             let x = plot.left() + i as f32 * 2.0;
@@ -713,8 +671,8 @@ fn meter_bridge(ui: &mut egui::Ui, rect: Rect, meters: &Meters, shared: &Shared,
         let text = if peak <= METER_MIN { "-∞".to_owned() } else { format!("{peak:.1}") };
         painter.text(Pos2::new(area.center().x, rect.bottom() - 10.0), Align2::CENTER_BOTTOM, text, FontId::proportional(12.0), p.text);
     };
-    level_meter(0, "IN", &meters.input, p.section(Section::Input));
-    level_meter(3, "OUT", &meters.output, p.section(Section::Output));
+    level_meter(0, "IN", &meters.input, p.accent);
+    level_meter(3, "OUT", &meters.output, p.accent);
 
     // Gain reduction hangs from the top.
     let reduction_meter = |index: usize, title: &str, db: f32, colour: Color32| {
@@ -731,6 +689,6 @@ fn meter_bridge(ui: &mut egui::Ui, rect: Rect, meters: &Meters, shared: &Shared,
         let text = if db > -0.05 { "0.0".to_owned() } else { format!("{db:.1}") };
         painter.text(Pos2::new(area.center().x, rect.bottom() - 10.0), Align2::CENTER_BOTTOM, text, FontId::proportional(12.0), colour);
     };
-    reduction_meter(1, "GATE", meters.gate, p.section(Section::Gate));
-    reduction_meter(2, "GR", meters.compressor, p.section(Section::Compressor));
+    reduction_meter(1, "GATE", meters.gate, p.reduction);
+    reduction_meter(2, "GR", meters.compressor, p.reduction);
 }

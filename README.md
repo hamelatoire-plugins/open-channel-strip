@@ -2,9 +2,10 @@
 
 A console-style channel strip in VST3 and CLAP formats (plus Audio Unit on macOS), written in
 Rust with [nice-plug](https://codeberg.org/RustAudio/nice-plug) and egui: filters, a gate, a
-four-band EQ, a compressor, drive and an output section in one plugin, with colour themes.
+four-band EQ, a compressor and an output section in one plugin, with a choice of analog
+**colours**: Clean, British, American, Modern, Tube and Tape.
 
-<img src="docs/screenshots/plugin.png" alt="Open Channel Strip on a drum and chord loop in the family's default colours: input, filters, gate, EQ, compressor, drive and output sections side by side, the filters and EQ response curve under them, and input, gate, gain reduction and output meters on the right" width="760">
+<img src="docs/screenshots/plugin.png" alt="Open Channel Strip on a drum and chord loop with the British colour: the colour buttons in the top bar, input, filters, gate, EQ, compressor, colour and output sections side by side, the filters and EQ response curve under them, and input, gate, gain reduction and output meters on the right" width="760">
 
 The signal runs through the sections in console order:
 
@@ -15,11 +16,11 @@ The signal runs through the sections in console order:
   **Attack**, **Hold** and **Release**.
 - **EQ:** a **low shelf**, two **peaking mids** with Q, and a **high shelf**, ±15 dB each.
 - **Compressor:** **Threshold**, **Ratio** (up to ∞:1), **Attack**, **Release** and
-  **Makeup**, or **Auto makeup**, with a 6 dB soft knee.
-- **Drive:** gentle tanh saturation that keeps quiet parts at their level, with a **Mix**.
+  **Makeup**, or **Auto makeup**.
+- **Colour:** the console's saturation and tone, with an **Amount** from subtle to heavy.
 - **Output:** **Gain**, **Balance** and stereo **Width** (0 to 200 %).
 
-Every section from the filters to the drive has its own on switch, which fades in and out
+Every section from the filters to the colour stage has its own on switch, which fades in and out
 instead of clicking. The **Order** switch puts the EQ before or after the compressor. The window
 shows **input** and **output meters**, the gate's and the compressor's **gain reduction**, and
 the **response curve** of the filters and EQ. Drag the corner to resize it. Drag a knob up or
@@ -27,36 +28,39 @@ down to turn it, hold Shift for fine steps, and double-click to reset it.
 
 ## Colours
 
-<img src="docs/screenshots/colours.png" alt="Open Channel Strip in the light theme with the sections colour-coded and the Colours panel open: preset themes, base, accent swatches with a colour picker, and a colour tag for each section" width="760">
+The **Colour** buttons in the top bar pick the console's character. Each one changes four things
+together: the colour stage's harmonics, its tilt (a low bump and the top end), how the EQ's
+curves behave and how the compressor reacts.
 
-**🎨 Colours** in the top bar opens the colour settings:
+| Colour | Sound |
+| --- | --- |
+| **Clean** | Transparent: the strip as it is. The colour stage only rounds off peaks. |
+| **British** | Transformer warmth with even and odd harmonics, a low-end bump and a soft top. Broad, overlapping EQ bells and shelves with a little overshoot. A soft-knee, RMS-sensing compressor. |
+| **American** | Punchy, mostly odd harmonics. Proportional-Q EQ that narrows as it boosts. A hard-knee, peak-sensing compressor. |
+| **Modern** | Tight and clean, with a brighter top, firmer EQ and a fast VCA-style compressor. |
+| **Tube** | Warm, mostly even harmonics, gentle wide EQ and a very soft compressor that smooths transients. |
+| **Tape** | Soft saturation, a head bump in the lows, a gentle high roll-off and soft, slow-feeling compression. |
 
-- **Themes:** Family (the default, like the other plugins), Dark, Light, and Console blue, red,
-  green and amber, in one click.
-- **Base:** the family's navy, a neutral dark, or a light faceplate.
-- **Accent:** six swatches, or any colour from the colour picker. The accent colours the knob
-  arcs, switches, section stripes, response curve and meters.
-- **Sections:** a colour tag for each section, like the knob caps on a console. **Colour-code**
-  gives each its classic colour (green gate, blue EQ, amber compressor, red drive), or pick one
-  per section. Clicking the dot in a section's header moves it to the next colour too.
-
-The colours are saved with the plugin's state, so they come back when you open the project, and
-each instance can have its own: tell the vocal strip from the drum strip at a glance. They
-aren't parameters, so they never show up in automation. Colours that would be hard to see are
-lightened or darkened until they stand out. See
-[ADR 0009](docs/adr/0009-colour-themes-saved-with-the-plugin-state.md).
+**Amount** (in the Colour section) dials the colour stage from untouched at 0 % to heavy at
+100 %: it drives the saturation and scales the bump and top. Quiet parts keep their level, so
+more amount means more harmonics, not more volume. The EQ and compressor follow the colour at
+any amount. A new instance is Clean at 0 %, which is fully transparent. The saturation is
+antialiased (ADAA), so the strip adds no latency. See
+[ADR 0009](docs/adr/0009-one-colour-selector-shapes-the-whole-strip.md) for every colour's
+numbers and [ADR 0007](docs/adr/0007-colour-stage-is-an-antialiased-waveshaper.md) for the
+colour stage.
 
 ## How it works
 
 [`src/strip.rs`](src/strip.rs) wires the sections together in order: trim and phase, the
-filters, the gate, the EQ and compressor in the chosen order, the drive, then output gain, width
-and balance. Each section is its own module with its own tests: [`src/filter.rs`](src/filter.rs)
-(trapezoidal state-variable filters with RBJ cookbook responses), [`src/gate.rs`](src/gate.rs),
-[`src/dynamics/`](src/dynamics) (the family's compressor blocks, shared with Open Compressor),
-[`src/saturation.rs`](src/saturation.rs) and [`src/stereo.rs`](src/stereo.rs).
-[`src/theme.rs`](src/theme.rs) turns the colour settings into the palette the editor draws with.
-Everything is allocated before playback starts, so the audio thread never allocates, and the
-strip has no latency.
+filters, the gate, the EQ and compressor in the chosen order, the colour stage, then output
+gain, width and balance. Each section is its own module with its own tests:
+[`src/filter.rs`](src/filter.rs) (trapezoidal state-variable filters with RBJ cookbook
+responses), [`src/gate.rs`](src/gate.rs), [`src/dynamics/`](src/dynamics) (the family's
+compressor blocks, shared with Open Compressor), [`src/colour.rs`](src/colour.rs) (the colours'
+profiles and the antialiased colour stage) and [`src/stereo.rs`](src/stereo.rs). Everything is
+allocated before playback starts, so the audio thread never allocates, and the strip has no
+latency.
 
 Decisions behind the design, and the alternatives that were turned down, are recorded in
 [`docs/adr/`](docs/adr). Check there before changing how something works. An ADR marked
@@ -128,12 +132,14 @@ The tests check each section on its own and in the strip: the filters' -3 dB cut
 12 dB/oct slopes, the bells' and shelves' gains, and that the drawn response matches the
 measured one; the expander's curve, range, hold, and that low notes don't make it chatter; the
 compressor's curve (against the published soft-knee formula), its time constants and auto
-makeup; that the drive keeps quiet levels and adds harmonics with drive; width and balance;
-that with every section off the strip passes audio bit for bit, that switching a section fades
-instead of clicking, that swapping the EQ and compressor changes what the compressor hears, and
-that processing never allocates. The colour tests check that the default is the family's
-palette, that text and every accent and tag (custom colours included) are readable on every
-base, and that a theme survives saving and loading, older saves included.
+makeup; width and balance; that with every section off the strip passes audio bit for bit,
+that switching a section fades instead of clicking, that swapping the EQ and compressor changes
+what the compressor hears, and that processing never allocates. The colour tests check that
+Clean at 0 % is bit for bit transparent, each colour's harmonic profile on a sine (Clean odd
+only, Tube mostly even, British both, American and Tape mostly odd, Modern the cleanest), that
+more amount means more harmonics, that the colour stage stays bounded with no NaNs, that the
+antialiasing at least halves the aliases, the shaper's antiderivative, and that each colour
+shapes the EQ's Q and the compressor's knee.
 
 ## Releases
 

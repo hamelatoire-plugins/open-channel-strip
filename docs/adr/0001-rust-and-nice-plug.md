@@ -4,7 +4,7 @@ status: accepted (built)
 
 # Rust and nice-plug for the plugin
 
-Open Channel Strip ships as VST3 and CLAP plugins for Windows, macOS and Linux, plus a standalone app. We chose Rust with [nice-plug](https://codeberg.org/RustAudio/nice-plug), the RustAudio community's maintained fork of nih-plug, and an egui editor: the same stack as the other plugins in the family, so they share their build, release and installer setup. nice-plug builds both formats and the standalone from one crate. egui redraws every frame, which suits meters, a response curve and colour themes that change at once.
+Open Channel Strip ships as VST3 and CLAP plugins for Windows, macOS and Linux, plus a standalone app. We chose Rust with [nice-plug](https://codeberg.org/RustAudio/nice-plug), the RustAudio community's maintained fork of nih-plug, and an egui editor: the same stack as the other plugins in the family, so they share their build, release and installer setup. nice-plug builds both formats and the standalone from one crate. egui redraws every frame, which suits meters and a response curve that move with the sound.
 
 ## Considered Options
 

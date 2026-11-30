@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Open Channel Strip: a free console channel strip plugin</title>
-  <meta name="description" content="A free, open-source console channel strip plugin: filters, gate, four-band EQ, compressor, drive and output in one, with colour themes, in VST3 and CLAP formats for Windows, macOS and Linux, and as an Audio Unit on macOS.">
+  <meta name="description" content="A free, open-source console channel strip plugin: filters, gate, four-band EQ, compressor and output in one, with British, American, Modern, Tube and Tape colours, in VST3 and CLAP formats for Windows, macOS and Linux, and as an Audio Unit on macOS.">
   <meta property="og:title" content="Open Channel Strip">
-  <meta property="og:description" content="A free, open-source console channel strip plugin: filters, gate, four-band EQ, compressor, drive and output in one, with colour themes, in VST3 and CLAP formats for Windows, macOS and Linux, and as an Audio Unit on macOS.">
+  <meta property="og:description" content="A free, open-source console channel strip plugin: filters, gate, four-band EQ, compressor and output in one, with British, American, Modern, Tube and Tape colours, in VST3 and CLAP formats for Windows, macOS and Linux, and as an Audio Unit on macOS.">
   <meta property="og:image" content="screenshots/plugin.png">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -27,9 +27,9 @@
       <div>
         <h1>Open Channel Strip</h1>
         <p class="lede">A free console channel strip for your DAW. Clean up, shape and control a
-          track with one plugin: filters, a gate, a four-band EQ, a compressor, gentle drive and
-          an output section, in the order a mixing desk runs them. Then make it yours with colour
-          themes.</p>
+          track with one plugin: filters, a gate, a four-band EQ, a compressor and an output
+          section, in the order a mixing desk runs them. Then give it the colour of a British or
+          American console, tubes or tape.</p>
         <ul class="tags">
           <li>VST3</li>
           <li>CLAP</li>
@@ -46,8 +46,8 @@
       </div>
       <figure class="shot">
         <img src="screenshots/plugin.png"
-             alt="Open Channel Strip on a drum and chord loop in the family's default colours: input, filters, gate, EQ, compressor, drive and output sections side by side, the filters and EQ response curve under them, and input, gate, gain reduction and output meters on the right">
-        <figcaption>A drum and chord loop through every section, in the default colours</figcaption>
+             alt="Open Channel Strip on a drum and chord loop with the British colour: the colour buttons in the top bar, input, filters, gate, EQ, compressor, colour and output sections side by side, the filters and EQ response curve under them, and input, gate, gain reduction and output meters on the right">
+        <figcaption>A drum and chord loop through every section, with the British colour</figcaption>
       </figure>
     </div>
 
@@ -74,11 +74,11 @@
           </div>
           <div class="card">
             <h3>Compressor</h3>
-            <p>Threshold, ratio up to &infin;:1, attack, release and makeup or auto makeup, with a smooth 6&nbsp;dB knee. Put it before or after the EQ.</p>
+            <p>Threshold, ratio up to &infin;:1, attack, release and makeup or auto makeup. Its knee and detector follow the colour. Put it before or after the EQ.</p>
           </div>
           <div class="card">
-            <h3>Drive</h3>
-            <p>Gentle saturation that rounds off the peaks for warmth while quiet parts keep their level, with a dry/wet mix.</p>
+            <h3>Colour</h3>
+            <p>Six analog characters and an Amount from subtle to heavy: harmonics, a low bump and a softer or brighter top.</p>
           </div>
           <div class="card">
             <h3>Output</h3>
@@ -94,31 +94,35 @@
 
     <section id="colours">
       <div class="wrap">
-        <h2>Your colours</h2>
-        <p class="sub">Open <strong>Colours</strong> in the top bar to restyle the whole window: knobs, switches, section headers, the EQ curve and the meters.</p>
-        <figure class="shot">
-          <img src="screenshots/colours.png"
-               alt="Open Channel Strip in the light theme with the sections colour-coded and the Colours panel open: preset themes, base, accent swatches with a colour picker, and a colour tag for each section">
-          <figcaption>The light theme with colour-coded sections, and the Colours panel</figcaption>
-        </figure>
+        <h2>The colour of the sound</h2>
+        <p class="sub">Pick a console character in the top bar. Each one changes the saturation, the tone, how the EQ&rsquo;s curves behave and how the compressor reacts, together. The <strong>Amount</strong> knob dials the saturation and tone from untouched to heavy.</p>
         <div class="grid">
           <div class="card">
-            <h3>Themes</h3>
-            <p>Family (the default, like the other plugins), Dark, Light, and console blue, red, green and amber, in one click.</p>
+            <h3>Clean</h3>
+            <p>Transparent: the strip as it is. At 0&nbsp;% amount it doesn&rsquo;t touch a single bit.</p>
           </div>
           <div class="card">
-            <h3>Any accent</h3>
-            <p>Pick a swatch or any colour from the colour picker. Colours that would be hard to see are adjusted until they stand out.</p>
+            <h3>British</h3>
+            <p>Transformer warmth with even and odd harmonics, a low-end bump and a soft top. Broad, musical EQ bells and a smooth, soft-knee compressor.</p>
           </div>
           <div class="card">
-            <h3>Colour-coded sections</h3>
-            <p>Give each section its own colour tag, like the knob caps on a console, or colour-code them all the classic way in one click.</p>
+            <h3>American</h3>
+            <p>Punchy and forward, mostly odd harmonics. EQ bells that narrow as you boost them, and a hard-knee compressor that grabs.</p>
           </div>
           <div class="card">
-            <h3>Saved with your project</h3>
-            <p>The colours come back when you open the project, and each instance keeps its own, so the vocal strip and the drum strip look different. They never clutter your automation.</p>
+            <h3>Modern</h3>
+            <p>Tight and clean with a brighter top, firm EQ and a fast compressor, for a polished, controlled sound.</p>
+          </div>
+          <div class="card">
+            <h3>Tube</h3>
+            <p>Warm, mostly even harmonics, wide gentle EQ and a very soft compressor that rounds off transients.</p>
+          </div>
+          <div class="card">
+            <h3>Tape</h3>
+            <p>Soft saturation, a head bump in the lows, a gentle high roll-off and soft compression that glues.</p>
           </div>
         </div>
+        <p class="sub">More amount means more harmonics, not more volume: quiet parts keep their level. The saturation is antialiased, so it stays clean on bright sources and adds no latency.</p>
       </div>
     </section>
 
