@@ -17,7 +17,7 @@ Check changes to the editor in a host or the standalone, since the tests only co
 - `src/strip.rs`: the sections wired together in console order, the EQ/compressor swap and the faded section switches (ADR 0003). `Settings` is everything the strip is set to.
 - `src/colour.rs`: the colours (sound characters) and their profiles (ADR 0009), and the antialiased colour stage (ADR 0007).
 - The sections, each with its own tests: `src/filter.rs` (state-variable filters, ADR 0004), `src/gate.rs` (ADR 0005), `src/dynamics/` (the family's compressor blocks, ADR 0006: keep them the same as Open Compressor's), and `src/stereo.rs` (ADR 0008).
-- `src/lib.rs`: parameters and what the editor reads. `src/editor.rs`: the window.
+- `src/lib.rs`: parameters and what the editor reads. `src/editor.rs`: the window, with its simple and advanced views (ADR 0014). A new control goes in one view or the other; an advanced-only one also goes in `StripParams::hidden_changes`.
 
 ## Rules the code depends on
 
@@ -25,7 +25,7 @@ Check changes to the editor in a host or the standalone, since the tests only co
 - **No latency:** nothing in the strip delays the audio (the colour stage is antialiased with ADAA rather than oversampled, ADR 0007). Anything that would (lookahead, oversampling) must be reported to the host with `set_latency_samples`.
 - **Clean at 0 % is transparent:** `clean_colour_at_zero_amount_is_bit_for_bit_transparent` and `with_every_section_off_it_passes_audio_bit_for_bit` check it. The character profiles are part of how saved sessions sound: add a new character rather than retune a shipped one.
 - **The curve the editor draws is the one applied:** both use `filter::Coefs` and `Settings::band` (which applies the colour's Q), and `the_drawn_response_is_the_measured_one` checks it.
-- **Saved identities are permanent:** hosts save the parameter `#[id]`s (including the EQ bands' `lf`/`lmf`/`hmf`/`hf` prefixes), the `OrderParam` and `Character` variant `#[id]`s, `CLAP_ID`, `VST3_CLASS_ID`, the AU's manufacturer and subtype codes in `au/CMakeLists.txt` (ADR 0013) and the installer's `AppId` (ADR 0012). Renaming one breaks every saved session or install, so add new ones beside the old ones.
+- **Saved identities are permanent:** hosts save the parameter `#[id]`s (including the EQ bands' `lf`/`lmf`/`hmf`/`hf` prefixes), the `OrderParam` and `Character` variant `#[id]`s, the `advanced_view` persist key (ADR 0014), `CLAP_ID`, `VST3_CLASS_ID`, the AU's manufacturer and subtype codes in `au/CMakeLists.txt` (ADR 0013) and the installer's `AppId` (ADR 0012). Renaming one breaks every saved session or install, so add new ones beside the old ones.
 - **GPL-3.0-or-later:** the project's licence (ADR 0002). A new dependency needs a GPL-compatible licence.
 
 ## Pull requests
