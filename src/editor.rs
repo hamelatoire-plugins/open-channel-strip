@@ -1,5 +1,6 @@
 use crate::dynamics::FLOOR_DB;
 use crate::filter::Coefs;
+use crate::presets::{current, PRESETS};
 use crate::strip::{Order, BANDS};
 use crate::colour::Character;
 use crate::{OrderParam, Shared, StripParams};
@@ -194,7 +195,7 @@ impl NiceEguiApp for StripEditor {
             .min_size(Vec2::new(MIN_SIZE.width, MIN_SIZE.height))
             .show(ui, |ui| {
                 egui::Frame::default().fill(p.background).inner_margin(10.0).show(ui, |ui| {
-                    top_bar(ui, setter, params, p);
+                    top_bar(ui, gui, setter, params, p);
                     ui.add_space(8.0);
 
                     let full = ui.available_rect_before_wrap();
@@ -220,9 +221,20 @@ fn set<P: Param>(setter: &ParamSetter, param: &P, value: P::Plain) {
     setter.end_set_parameter(param);
 }
 
-fn top_bar(ui: &mut egui::Ui, setter: &ParamSetter, params: &StripParams, p: &Palette) {
+fn top_bar(ui: &mut egui::Ui, gui: &GuiContext, setter: &ParamSetter, params: &StripParams, p: &Palette) {
     ui.horizontal(|ui| {
         ui.label(RichText::new("OPEN CHANNEL STRIP").size(17.0).strong().color(p.text));
+        ui.add_space(20.0);
+        ui.label(RichText::new("Preset").color(p.label));
+        // Shows "Custom" once a knob moves away from every preset (ADR 0016).
+        let selected = current(params).map_or("Custom", |preset| preset.name);
+        egui::ComboBox::from_id_salt("preset").width(150.0).selected_text(selected).show_ui(ui, |ui| {
+            for preset in &PRESETS {
+                if ui.selectable_label(selected == preset.name, preset.name).on_hover_text(preset.description).clicked() {
+                    preset.apply(params, gui);
+                }
+            }
+        });
         ui.add_space(20.0);
         let advanced = params.advanced_view.load(Ordering::Relaxed);
         for (text, value, hover) in [

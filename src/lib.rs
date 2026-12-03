@@ -8,6 +8,7 @@ pub mod dynamics;
 mod editor;
 pub mod filter;
 pub mod gate;
+mod presets;
 pub mod stereo;
 pub mod strip;
 
