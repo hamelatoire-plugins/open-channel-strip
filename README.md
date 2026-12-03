@@ -17,6 +17,11 @@ four-band EQ, a compressor and an output section in one plugin, with a choice of
   Bus, Bright Air, Smooth Vocal, Tape Glue and Telephone. Moving a knob afterwards shows
   **Custom**. Presets leave the input and output levels and the balance and width where they
   are, and apply through the host, so they can be undone ([ADR 0016](docs/adr/0016-factory-presets-in-the-editor.md)).
+- **User presets.** The same PRESET menu holds your own presets: **Save** the current settings
+  under a name, load one later, or **Delete** it. Each is a JSON file in
+  `Documents\Hamelatoire\Open Channel Strip\Presets` on Windows, `~/Documents/Hamelatoire/Open Channel Strip/Presets`
+  on Linux, and `~/Library/Audio/Presets/Hamelatoire/Open Channel Strip/Presets` on macOS. The
+  Folder button opens it ([ADR 0017](docs/adr/0017-user-presets.md)).
 
 <img src="docs/screenshots/advanced.png" alt="Open Channel Strip's advanced view: the input, filters, gate, EQ with its Qs, compressor with attack, release, makeup and auto, colour and output with balance and width, and the order switch in the response graph's header" width="760">
 

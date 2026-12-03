@@ -1,7 +1,7 @@
 use nice_plug::prelude::*;
 use nice_plug_egui::EguiEditorState;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 pub mod colour;
 pub mod dynamics;
@@ -11,6 +11,7 @@ pub mod gate;
 mod presets;
 pub mod stereo;
 pub mod strip;
+pub mod user_presets;
 
 use dynamics::{gain_to_db, FLOOR_DB};
 use gate::GateSettings;
@@ -106,6 +107,11 @@ pub struct StripParams {
     /// the session but not a parameter: it changes nothing in the sound.
     #[persist = "advanced_view"]
     pub advanced_view: Arc<AtomicBool>,
+
+    /// The name of the selected user preset (ADR 0017). Saved with the session but not a
+    /// parameter, and never read by the audio thread.
+    #[persist = "user-preset"]
+    pub user_preset: Arc<RwLock<String>>,
 
     /// The console character (ADR 0009): the colour stage's harmonics and tilt, the EQ's curves
     /// and the compressor's knee and detector.
@@ -277,6 +283,7 @@ impl Default for StripParams {
     fn default() -> Self {
         Self {
             advanced_view: Arc::new(AtomicBool::new(false)),
+            user_preset: Arc::new(RwLock::new(String::new())),
             colour: EnumParam::new("Colour", Character::Clean),
             trim: decibels("Input trim", 0.0, -24.0, 24.0),
             invert: BoolParam::new("Phase invert", false),
