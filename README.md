@@ -1,6 +1,6 @@
 # Open Channel Strip
 
-A console-style channel strip in VST3 and CLAP formats (plus Audio Unit on macOS), written in
+A console-style channel strip in VST3 and CLAP formats (plus Audio Unit and AUv3 on macOS), written in
 Rust with [nice-plug](https://codeberg.org/RustAudio/nice-plug) and egui: filters, a gate, a
 four-band EQ, a compressor and an output section in one plugin, with a choice of analog
 **colours**: Clean, British, American, Modern, Tube and Tape.
@@ -23,7 +23,7 @@ four-band EQ, a compressor and an output section in one plugin, with a choice of
   on Linux, and `~/Library/Audio/Presets/Hamelatoire/Open Channel Strip/Presets` on macOS. The
   Folder button opens it ([ADR 0017](docs/adr/0017-user-presets.md)).
 
-<img src="docs/screenshots/advanced.png" alt="Open Channel Strip's advanced view: the input, filters, gate, EQ with its Qs, compressor with attack, release, makeup and auto, colour and output with balance and width, and the order switch in the response graph's header" width="760">
+<img src="docs/screenshots/advanced.png" alt="Open Channel Strip's advanced view: the input, filters, gate, EQ with its Qs, compressor with blend, attack, release, two-stage, makeup, auto and RMS, colour and output with balance and width, and the order switch in the response graph's header" width="760">
 
 The signal runs through the sections in console order:
 
@@ -34,7 +34,8 @@ The signal runs through the sections in console order:
   **Attack**, **Hold** and **Release**.
 - **EQ:** a **low shelf**, two **peaking mids** with Q, and a **high shelf**, ±15 dB each.
 - **Compressor:** **Threshold**, **Ratio** (up to ∞:1), **Attack**, **Release** and
-  **Makeup**, or **Auto makeup**.
+  **Makeup**, or **Auto makeup**, plus **Blend** for parallel compression, a **two-stage
+  release** and an **RMS** switch ([ADR 0023](docs/adr/0023-compressor-blend-release-and-detector.md)).
 - **Colour:** the console's saturation and tone, with an **Amount** from subtle to heavy.
 - **Output:** **Gain**, **Balance** and stereo **Width** (0 to 200 %).
 
@@ -42,7 +43,13 @@ Every section from the filters to the colour stage has its own on switch, which 
 instead of clicking. The **Order** switch (in the advanced view, above the response curve) puts the EQ before or after the compressor. The window
 shows **input** and **output meters**, the gate's and the compressor's **gain reduction**, and
 the **response curve** of the filters and EQ. Drag the corner to resize it. Drag a knob up or
-down to turn it, hold Shift for fine steps, and double-click to reset it.
+down to turn it, hold Shift for fine steps, and double-click to reset it. From the keyboard,
+Tab moves between controls, the arrow keys and Page Up and Down turn a knob, and Space presses
+a switch ([ADR 0022](docs/adr/0022-accessibility.md)).
+
+The **Updates** menu can check GitHub once a day for a newer version. It's off by default,
+sends your IP address and the plugin's version, and only links to the release page
+([ADR 0019](docs/adr/0019-update-notice.md)).
 
 ## Colours
 
@@ -106,6 +113,10 @@ other hosts that only load Audio Units. It's the CLAP wrapped with
 on its own. To build it on a Mac, run `./au/build.sh` after
 `cargo xtask bundle-universal channel_strip --release`. CI checks it with Apple's `auval`.
 
+There is also `ChannelStrip AUv3.app`, for hosts that load only AUv3. Put it in `/Applications`
+and open it once so macOS lists its extension. `./au/build-auv3.sh` builds it, with Xcode
+([ADR 0021](docs/adr/0021-auv3-through-clap-wrapper.md)).
+
 The macOS builds aren't signed, so macOS blocks them at first. After copying them to
 `~/Library/Audio/Plug-Ins/VST3`, `~/Library/Audio/Plug-Ins/CLAP` and
 `~/Library/Audio/Plug-Ins/Components`, clear the quarantine flag with
@@ -145,7 +156,8 @@ It writes the installer to `target/installer/`.
 Download `open-channel-strip-<version>-macos.pkg` from the
 [latest release](https://github.com/hamelatoire-plugins/open-channel-strip/releases/latest) and open it.
 Choose **Customize** to untick formats. The plugin (universal: Apple Silicon and Intel) goes to
-`/Library/Audio/Plug-Ins/VST3`, `.../CLAP` and `.../Components` (the Audio Unit),
+`/Library/Audio/Plug-Ins/VST3`, `.../CLAP` and `.../Components` (the Audio Unit), and the
+AUv3 app goes to `/Applications` (open it once),
 so the installer asks for an administrator password. Open a newer one to update.
 
 The package isn't signed or notarized yet, so macOS refuses to open it at first:
@@ -163,10 +175,10 @@ delete its bundles from the folders above, then forget its receipts:
 
 ```sh
 pkgutil --pkgs | grep com.hamelatoire.open-channel-strip
-sudo pkgutil --forget com.hamelatoire.open-channel-strip.vst3   # and .clap, .au
+sudo pkgutil --forget com.hamelatoire.open-channel-strip.vst3   # and .clap, .au, .auv3
 ```
 
-To build the package yourself on a Mac, bundle the plugin and the Audio Unit as above, then run
+To build the package yourself on a Mac, bundle the plugin and both Audio Units as above, then run
 `./installer/macos/build.sh`. It writes the package to `target/installer/`. See
 [ADR 0015](docs/adr/0015-macos-installer-with-pkgbuild.md).
 

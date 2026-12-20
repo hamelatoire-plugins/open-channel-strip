@@ -8,7 +8,7 @@
 //! colour stage has
 //! its own switch, and turning one on or off crossfades over [`FADE_MS`] so it doesn't click.
 
-use crate::dynamics::detector::LevelDetector;
+use crate::dynamics::detector::{Detection, LevelDetector};
 use crate::dynamics::envelope::Ballistics;
 use crate::dynamics::gain_computer::GainComputer;
 use crate::dynamics::{db_to_gain, FLOOR_DB};
@@ -44,11 +44,18 @@ pub struct CompressorSettings {
     pub release_ms: f32,
     pub makeup_db: f32,
     pub auto_makeup: bool,
+    /// How much of the compression to hear, 0 to 1 (ADR 0023): below 1 the uncompressed level is
+    /// mixed back in, in parallel.
+    pub blend: f32,
+    /// A two-stage release: a fast stage for short peaks, and a slow one at the release time.
+    pub two_stage: bool,
+    /// Detects the RMS level whatever the colour's detector is.
+    pub rms: bool,
 }
 
 impl Default for CompressorSettings {
     fn default() -> Self {
-        Self { threshold_db: -18.0, ratio: 4.0, attack_ms: 10.0, release_ms: 200.0, makeup_db: 0.0, auto_makeup: false }
+        Self { threshold_db: -18.0, ratio: 4.0, attack_ms: 10.0, release_ms: 200.0, makeup_db: 0.0, auto_makeup: false, blend: 1.0, two_stage: false, rms: false }
     }
 }
 
@@ -178,6 +185,11 @@ impl Fade {
         Self { amount: if on { 1.0 } else { 0.0 }, step: 1.0 / (FADE_MS * 0.001 * sample_rate) }
     }
 
+    /// Whether the section is fully off, so it isn't running and what it holds is old.
+    fn is_off(&self) -> bool {
+        self.amount <= 0.0
+    }
+
     /// Moves toward on or off and returns how much of the section to hear.
     fn next(&mut self, on: bool) -> f32 {
         self.amount = if on { (self.amount + self.step).min(1.0) } else { (self.amount - self.step).max(0.0) };
@@ -203,11 +215,20 @@ fn faded<R: Default>(frame: &mut [f32], amount: f32, section: impl FnOnce(&mut [
     result
 }
 
+/// The two-stage release's fast stage (ADR 0023).
+const FAST_RELEASE_MS: f32 = 50.0;
+/// How long the slow stage takes to build up behind the fast one.
+const SLOW_BUILD_MS: f32 = 400.0;
+
 /// The compressor section: the family's feed-forward compressor, fully stereo-linked.
 #[derive(Debug, Clone)]
 struct Compressor {
     detectors: [LevelDetector; MAX_CHANNELS],
     ballistics: Ballistics,
+    /// The two-stage release's stages, the slow one following the fast one. They always run, so
+    /// switching to them doesn't start from no reduction.
+    fast: Ballistics,
+    slow: Ballistics,
     times: (f32, f32),
 }
 
@@ -216,6 +237,8 @@ impl Compressor {
         Self {
             detectors: [LevelDetector::new(sample_rate), LevelDetector::new(sample_rate)],
             ballistics: Ballistics::new(sample_rate),
+            fast: Ballistics::new(sample_rate),
+            slow: Ballistics::new(sample_rate),
             times: (f32::NAN, f32::NAN),
         }
     }
@@ -223,24 +246,40 @@ impl Compressor {
     fn reset(&mut self) {
         self.detectors.iter_mut().for_each(LevelDetector::reset);
         self.ballistics.reset();
+        self.fast.reset();
+        self.slow.reset();
     }
 
-    /// Compresses one frame and returns the gain reduction, in dB.
+    /// Compresses one frame and returns the gain reduction heard, in dB.
     fn process(&mut self, frame: &mut [f32], settings: &CompressorSettings, character: Character) -> f32 {
         if self.times != (settings.attack_ms, settings.release_ms) {
             self.times = (settings.attack_ms, settings.release_ms);
             self.ballistics.set_times(settings.attack_ms, settings.release_ms, false);
+            self.fast.set_times(settings.attack_ms, FAST_RELEASE_MS, false);
+            self.slow.set_times(SLOW_BUILD_MS, settings.release_ms, false);
         }
-        let detection = character.profile().detection;
+        let detection = if settings.rms { Detection::Rms } else { character.profile().detection };
         let mut level = FLOOR_DB;
         for (detector, &x) in self.detectors.iter_mut().zip(frame.iter()) {
             detector.set_mode(detection);
             level = level.max(detector.process(x));
         }
-        let reduction = self.ballistics.process(settings.curve(character).gain_reduction(level));
-        let gain = db_to_gain(reduction + settings.makeup(character));
+        let target = settings.curve(character).gain_reduction(level);
+        let single = self.ballistics.process(target);
+        let fast = self.fast.process(target);
+        let two = fast.min(self.slow.process(fast));
+        let reduction = if settings.two_stage { two } else { single };
+        let makeup = settings.makeup(character);
+        if settings.blend >= 1.0 {
+            let gain = db_to_gain(reduction + makeup);
+            frame.iter_mut().for_each(|x| *x *= gain);
+            return reduction;
+        }
+        let blend = settings.blend.max(0.0);
+        let mix = 1.0 - blend + blend * db_to_gain(reduction);
+        let gain = mix * db_to_gain(makeup);
         frame.iter_mut().for_each(|x| *x *= gain);
-        reduction
+        crate::dynamics::gain_to_db(mix)
     }
 }
 
@@ -316,12 +355,34 @@ impl Strip {
         self.colour.reset();
     }
 
+    fn reset_section(&mut self, section: usize) {
+        match section {
+            FILTERS => {
+                self.high_pass.reset();
+                self.low_pass.reset();
+            }
+            GATE => self.gate.reset(),
+            EQ => self.bands.iter_mut().for_each(Filter::reset),
+            COMPRESSOR => self.compressor.reset(),
+            _ => self.colour.reset(),
+        }
+    }
+
     /// Processes one frame (one sample of each channel, one or two channels) in place.
     pub fn process(&mut self, frame: &mut [f32]) -> Frame {
         let channels = frame.len().min(MAX_CHANNELS);
         let frame = &mut frame[..channels];
         let s = self.settings;
         let mut result = Frame::default();
+
+        // A section coming back from fully off starts from silence: it didn't run while it was
+        // off, so its filters and envelopes still hold the sound from when it was switched off.
+        let ons = [s.filters_on, s.gate_on, s.eq_on, s.compressor_on, s.colour_active()];
+        for (i, on) in ons.into_iter().enumerate() {
+            if on && self.fades[i].is_off() {
+                self.reset_section(i);
+            }
+        }
 
         let trim = db_to_gain(s.trim_db) * if s.invert { -1.0 } else { 1.0 };
         frame.iter_mut().for_each(|x| *x *= trim);
@@ -481,6 +542,50 @@ mod tests {
     }
 
     #[test]
+    fn blend_mixes_the_uncompressed_level_back_in() {
+        let comp = CompressorSettings { threshold_db: -20.0, ratio: 4.0, attack_ms: 1.0, release_ms: 500.0, ..Default::default() };
+        let at = |blend| {
+            let s = Settings { compressor_on: true, compressor: CompressorSettings { blend, ..comp }, ..all_off() };
+            peak_db(&s, 1_000.0, 1.0)[0]
+        };
+        assert!(at(0.0).abs() < 1e-3, "0 % is uncompressed: {}", at(0.0));
+        let half = gain_to_db(0.5 + 0.5 * db_to_gain(at(1.0)));
+        assert!((at(0.5) - half).abs() < 0.2, "{} vs {half}", at(0.5));
+    }
+
+    /// How long the reduction takes to fall back under 1 dB after a burst, in ms.
+    fn recovery_ms(two_stage: bool, burst_ms: f32) -> f32 {
+        let settings = CompressorSettings { attack_ms: 1.0, release_ms: 600.0, two_stage, ..Default::default() };
+        let mut compressor = Compressor::new(RATE);
+        for n in 0..(burst_ms * 0.001 * RATE) as usize {
+            compressor.process(&mut [sine(1_000.0, 1.0, n)], &settings, Character::Clean);
+        }
+        let mut n = 0;
+        while compressor.process(&mut [0.0], &settings, Character::Clean) < -1.0 {
+            n += 1;
+        }
+        n as f32 / RATE * 1_000.0
+    }
+
+    #[test]
+    fn two_stage_release_is_program_dependent() {
+        let (short, long) = (recovery_ms(true, 30.0), recovery_ms(true, 2_000.0));
+        assert!(long > 2.5 * short, "{short} {long}");
+        let (short_single, long_single) = (recovery_ms(false, 30.0), recovery_ms(false, 2_000.0));
+        assert!(long_single < 1.3 * short_single, "{short_single} {long_single}");
+    }
+
+    #[test]
+    fn rms_overrides_a_peak_colour() {
+        // A sine's RMS is 3 dB under its peak, so RMS detection squeezes a 4:1 sine 2.25 dB less.
+        let comp = CompressorSettings { threshold_db: -20.0, ratio: 4.0, attack_ms: 1.0, release_ms: 500.0, ..Default::default() };
+        let s = Settings { compressor_on: true, compressor: comp, ..all_off() };
+        let rms = Settings { compressor: CompressorSettings { rms: true, ..comp }, ..s };
+        let difference = peak_db(&rms, 1_000.0, 1.0)[0] - peak_db(&s, 1_000.0, 1.0)[0];
+        assert!((difference - 2.25).abs() < 0.5, "{difference}");
+    }
+
+    #[test]
     fn swapping_the_order_changes_what_the_compressor_hears() {
         // A 12 dB bell into a compressor gets compressed; after it, it doesn't.
         let mut s = Settings { eq_on: true, compressor_on: true, ..all_off() };
@@ -566,6 +671,31 @@ mod tests {
     }
 
     #[test]
+    fn a_section_switched_back_on_starts_from_silence() {
+        // Ring the low shelf and squeeze the compressor, switch both off through silence, then
+        // back on: silence in must give silence out, not what they held.
+        let mut on = Settings { filters_on: true, eq_on: true, compressor_on: true, ..all_off() };
+        on.high_pass_hz = 30.0;
+        on.bands[0] = Band { freq: 40.0, gain_db: 15.0, q: 0.707 };
+        let off = Settings { filters_on: false, eq_on: false, compressor_on: false, ..on };
+        let mut strip = Strip::new(RATE, &on);
+        for n in 0..4_800 {
+            strip.process(&mut [sine(40.0, 0.9, n)]);
+        }
+        strip.set(&off);
+        for _ in 0..2_000 {
+            strip.process(&mut [0.0]);
+        }
+        strip.set(&on);
+        for _ in 0..2_000 {
+            let mut frame = [0.0];
+            let result = strip.process(&mut frame);
+            assert_eq!(frame, [0.0]);
+            assert_eq!(result.compressor_db, 0.0);
+        }
+    }
+
+    #[test]
     fn processing_never_allocates() {
         let mut strip = Strip::new(96_000.0, &Settings::default());
         nice_assert_no_alloc::assert_no_alloc(|| {
@@ -580,6 +710,9 @@ mod tests {
                 };
                 s.bands[1].freq = 200.0 + (n % 300) as f32;
                 s.compressor.attack_ms = 1.0 + (n % 10) as f32;
+                s.compressor.two_stage = n % 11 < 5;
+                s.compressor.rms = n % 13 < 6;
+                s.compressor.blend = (n % 4) as f32 / 3.0;
                 strip.set(&s);
                 let mut frame = [sine(440.0, 0.8, n), -sine(440.0, 0.8, n)];
                 strip.process(&mut frame);

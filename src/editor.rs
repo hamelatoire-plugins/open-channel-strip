@@ -1,6 +1,8 @@
+use crate::accessibility::{keep_arrows, key_step, stepped};
 use crate::dynamics::FLOOR_DB;
 use crate::filter::Coefs;
 use crate::presets::{current, KEPT, PRESETS};
+use crate::update_check::{self, Notice, Updates};
 use crate::user_presets::{Factory, PresetMenu};
 use crate::strip::{Order, BANDS};
 use crate::colour::Character;
@@ -61,7 +63,7 @@ const PALETTE: Palette = Palette {
     grid: Color32::from_rgb(44, 53, 66),
     text: Color32::from_gray(225),
     label: Color32::from_rgb(130, 142, 158),
-    dim: Color32::from_gray(88),
+    dim: Color32::from_gray(141),
     knob: Color32::from_gray(55),
     knob_hover: Color32::from_gray(70),
     pointer: Color32::WHITE,
@@ -112,6 +114,7 @@ pub fn create(editor_state: Arc<EguiEditorState>, params: Arc<StripParams>, shar
             shared,
             gui: None,
             meters: Meters::default(),
+            updates: Updates::new(),
         },
     )
 }
@@ -154,6 +157,8 @@ pub struct StripEditor {
     meters: Meters,
     /// The preset menu, with the user presets (ADR 0017).
     presets: PresetMenu,
+    /// The opt-in update check (ADR 0019).
+    updates: Updates,
 }
 
 /// Styles egui's own widgets (the buttons) to match the palette.
@@ -181,6 +186,7 @@ impl NiceEguiApp for StripEditor {
         apply_style(&ctx, &PALETTE);
         self.gui = Some(gui);
         self.presets.refresh();
+        self.updates.start();
         Ok(())
     }
 
@@ -205,7 +211,7 @@ impl NiceEguiApp for StripEditor {
             .min_size(Vec2::new(MIN_SIZE.width, MIN_SIZE.height))
             .show(ui, |ui| {
                 egui::Frame::default().fill(p.background).inner_margin(10.0).show(ui, |ui| {
-                    top_bar(ui, gui, setter, params, p, &mut self.presets);
+                    top_bar(ui, gui, setter, params, p, &mut self.presets, &mut self.updates);
                     ui.add_space(8.0);
 
                     let full = ui.available_rect_before_wrap();
@@ -231,7 +237,7 @@ fn set<P: Param>(setter: &ParamSetter, param: &P, value: P::Plain) {
     setter.end_set_parameter(param);
 }
 
-fn top_bar(ui: &mut egui::Ui, gui: &GuiContext, setter: &ParamSetter, params: &StripParams, p: &Palette, presets: &mut PresetMenu) {
+fn top_bar(ui: &mut egui::Ui, gui: &GuiContext, setter: &ParamSetter, params: &StripParams, p: &Palette, presets: &mut PresetMenu, updates: &mut Updates) {
     ui.horizontal(|ui| {
         ui.label(RichText::new("OPEN CHANNEL STRIP").size(17.0).strong().color(p.text));
         ui.add_space(20.0);
@@ -251,7 +257,12 @@ fn top_bar(ui: &mut egui::Ui, gui: &GuiContext, setter: &ParamSetter, params: &S
                 params.advanced_view.store(value, Ordering::Relaxed);
             }
         }
-        ui.add_space(24.0);
+        ui.add_space(12.0);
+        update_menu(ui, updates, p);
+    });
+    // The colours get their own row: with the preset menu, one row is wider than the window.
+    ui.add_space(4.0);
+    ui.horizontal(|ui| {
         let hover = "The console's character: it sets the colour stage's harmonics and tilt, the EQ's curves and the compressor's knee and detector";
         ui.label(RichText::new("Colour").color(p.label)).on_hover_text(hover);
         let current = params.colour.value();
@@ -264,6 +275,38 @@ fn top_bar(ui: &mut egui::Ui, gui: &GuiContext, setter: &ParamSetter, params: &S
                 set(setter, &params.colour, character);
             }
         }
+    });
+}
+
+/// The update menu (ADR 0019): the notice when a newer release is out, and the opt-in setting.
+/// The text says exactly what is sent. Nothing is downloaded or installed.
+fn update_menu(ui: &mut egui::Ui, updates: &mut Updates, p: &Palette) {
+    let notice: Option<Notice> = updates.visible();
+    // A new release lights the menu's text, so the notice doesn't look like the idle menu.
+    let label = match &notice {
+        Some(_) => RichText::new("New version").color(p.warn).strong(),
+        None => RichText::new("Updates").color(p.text),
+    };
+    egui::ComboBox::from_id_salt("update-menu").width(92.0).selected_text(label).show_ui(ui, |ui| {
+        ui.set_max_width(260.0);
+        if let Some(n) = &notice {
+            ui.label(format!("{} is out.", n.tag));
+            if ui.button("Open release page").clicked() {
+                update_check::open_release_page(&n.url);
+            }
+            if ui.button("Skip this version").clicked() {
+                updates.skip(&n.tag);
+            }
+            if ui.button("Dismiss").clicked() {
+                updates.dismiss();
+            }
+            ui.separator();
+        }
+        let mut on = updates.state.enabled;
+        if ui.checkbox(&mut on, "Check for updates").changed() {
+            updates.set_enabled(on);
+        }
+        ui.add(egui::Label::new(RichText::new("Off by default. When on, at most once a day, it asks GitHub for the latest release. Sent: your IP address and this plugin's version. Nothing is downloaded or installed.").small()).wrap());
     });
 }
 
@@ -282,7 +325,7 @@ const ADVANCED_LAYOUT: [Layout; 7] = [
     Layout { section: Section::Filters, weight: 1.15, columns: 1, rows: 3 },
     Layout { section: Section::Gate, weight: 1.9, columns: 2, rows: 3 },
     Layout { section: Section::Eq, weight: 2.7, columns: 3, rows: 4 },
-    Layout { section: Section::Compressor, weight: 1.9, columns: 2, rows: 3 },
+    Layout { section: Section::Compressor, weight: 2.4, columns: 3, rows: 3 },
     Layout { section: Section::Colour, weight: 1.15, columns: 1, rows: 3 },
     Layout { section: Section::Output, weight: 1.15, columns: 1, rows: 3 },
 ];
@@ -388,14 +431,17 @@ fn strip_sections(ui: &mut egui::Ui, setter: &ParamSetter, rect: Rect, params: &
                 vec![
                     Cell::Knob(&params.threshold, "THRESHOLD", "The level where compression starts. The colour sets the knee"),
                     Cell::Knob(&params.ratio, "RATIO", "How much the level over the threshold is turned down"),
+                    Cell::Knob(&params.blend, "BLEND", "How much of the compression you hear: below 100 % the uncompressed sound is mixed back in"),
                     Cell::Knob(&params.attack, "ATTACK", "How fast the gain reduction starts"),
                     Cell::Knob(&params.release, "RELEASE", "How fast it lets go"),
+                    Cell::Toggle(&params.two_stage, "2-STAGE", "Short peaks let go fast, and longer squeezes at the release time"),
                     Cell::Knob(
                         &params.makeup,
                         "MAKEUP",
                         if auto_makeup { "Auto makeup is on: half the gain reduction at 0 dBFS" } else { "Gain after compression" },
                     ),
                     Cell::Toggle(&params.auto_makeup, "AUTO", "Sets the makeup gain from the threshold and ratio"),
+                    Cell::Toggle(&params.rms, "RMS", "Follows loudness rather than peaks, whatever the colour does"),
                 ],
             ),
             Section::Colour => (
@@ -464,10 +510,16 @@ fn section_box(
         let response = ui
             .interact(Rect::from_center_size(centre, Vec2::splat(20.0)), ui.scope_id().with(bypass.name()), Sense::click())
             .on_hover_text(if on { "On. Click to bypass this section" } else { "Bypassed. Click to turn this section on" });
+        response.widget_info(|| {
+            egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, format!("{} section", section.title()))
+        });
         if response.clicked() {
             set(setter, bypass, !on);
         }
         power_button(&painter, centre, on, response.hovered(), colour, p);
+        if response.has_focus() {
+            focus_ring(&painter, centre, 9.0, p);
+        }
     }
 
     let body = Rect::from_min_max(Pos2::new(rect.left(), header.bottom() + 4.0), rect.max - Vec2::new(0.0, 6.0));
@@ -506,7 +558,7 @@ fn section_box(
         let centre = Pos2::new(body.center().x, body.top() + cell_h * 1.25);
         painter.text(centre, Align2::CENTER_CENTER, character.name().to_uppercase(), FontId::proportional(14.0), if on { colour } else { p.dim });
         let active = on && params.colour_amount.value() > 0.0;
-        let note = if active { "active" } else if on { "turn up the amount" } else { "bypassed" };
+        let note = if active { "active" } else if on { "turn it up" } else { "bypassed" };
         painter.text(centre + Vec2::new(0.0, 18.0), Align2::CENTER_CENTER, note, FontId::proportional(10.5), p.label);
     }
 }
@@ -542,10 +594,11 @@ fn power_button(painter: &egui::Painter, centre: Pos2, on: bool, hovered: bool, 
 
 #[allow(clippy::too_many_arguments)]
 fn toggle(ui: &mut egui::Ui, setter: &ParamSetter, param: &BoolParam, label: &str, hover: &str, enabled: bool, colour: Color32, area: Rect, p: &Palette) {
-    let width = (area.width() - 12.0).min(84.0);
+    let width = (area.width() - 6.0).min(84.0);
     let rect = Rect::from_center_size(Pos2::new(area.center().x, area.top() + 22.0), Vec2::new(width, 24.0));
     let response = ui.interact(rect, ui.scope_id().with(param.name()), Sense::click()).on_hover_text(hover);
     let lit = param.value();
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, lit, param.name()));
     if response.clicked() {
         set(setter, param, !lit);
     }
@@ -561,19 +614,43 @@ fn toggle(ui: &mut egui::Ui, setter: &ParamSetter, param: &BoolParam, label: &st
     };
     painter.rect_filled(rect, 4.0, fill);
     painter.rect_stroke(rect, 4.0, Stroke::new(1.0, p.grid), StrokeKind::Inside);
+    if response.has_focus() {
+        painter.rect_stroke(rect.expand(2.0), 5.0, Stroke::new(2.0, p.text), StrokeKind::Outside);
+    }
     let text = if lit && enabled { p.background } else { p.label };
     painter.text(rect.center(), Align2::CENTER_CENTER, label, FontId::proportional(12.0), text);
 }
 
 
+/// The outline a focused control draws, so a keyboard user can see where focus is (ADR 0022).
+fn focus_ring(painter: &egui::Painter, centre: Pos2, radius: f32, p: &Palette) {
+    painter.circle_stroke(centre, radius + 2.0, Stroke::new(2.0, p.text));
+}
+
 /// A knob with its name and value under it. Drag up and down to turn it (hold Shift for fine
 /// steps), double-click to reset it.
+/// With keyboard focus, the arrow keys step it and Page Up and Page Down step it further.
 #[allow(clippy::too_many_arguments)]
 fn knob(ui: &mut egui::Ui, setter: &ParamSetter, param: &FloatParam, label: &str, hover: &str, enabled: bool, colour: Color32, area: Rect, p: &Palette) {
     let size = (area.height() - 34.0).clamp(24.0, 44.0).min(area.width() - 10.0);
     let knob_rect = Rect::from_center_size(Pos2::new(area.center().x, area.top() + 2.0 + size / 2.0), Vec2::splat(size));
     let id = ui.scope_id().with(param.name());
     let response = ui.interact(knob_rect, id, Sense::click_and_drag()).on_hover_text(hover);
+
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Slider, enabled, format!("{}: {param}", param.name()))
+    });
+    if response.has_focus() {
+        keep_arrows(ui, id);
+        let from = param.unmodulated_normalized_value();
+        let current = param.preview_plain(from);
+        let to = stepped(from, key_step(ui), |n| param.preview_plain(n) != current);
+        if to != from {
+            setter.begin_set_parameter(param);
+            setter.set_parameter_normalized(param, to);
+            setter.end_set_parameter(param);
+        }
+    }
 
     if response.double_clicked() {
         set(setter, param, param.default_plain_value());
@@ -613,6 +690,9 @@ fn knob(ui: &mut egui::Ui, setter: &ParamSetter, param: &FloatParam, label: &str
     painter.add(Shape::line(arc(origin.min(value), origin.max(value)), Stroke::new(4.0, accent)));
     let hovered = response.hovered() || response.dragged();
     painter.circle_filled(centre, radius - 6.0, if hovered { p.knob_hover } else { p.knob });
+    if response.has_focus() {
+        focus_ring(painter, centre, radius, p);
+    }
     let angle = start + sweep * value;
     painter.line_segment(
         [centre + Vec2::angled(angle) * (radius - 14.0).max(2.0), centre + Vec2::angled(angle) * (radius - 7.0)],
@@ -771,4 +851,38 @@ fn meter_bridge(ui: &mut egui::Ui, rect: Rect, meters: &Meters, shared: &Shared,
     };
     reduction_meter(1, "GATE", meters.gate, p.reduction);
     reduction_meter(2, "GR", meters.compressor, p.reduction);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::accessibility::{contrast, delta_e, simulate};
+
+    fn rgb(c: Color32) -> [u8; 3] {
+        [c.r(), c.g(), c.b()]
+    }
+
+    /// WCAG AA for text this size, on everything text is drawn on (ADR 0022).
+    #[test]
+    fn the_text_colours_pass_contrast() {
+        let p = &PALETTE;
+        for (name, text) in [("text", p.text), ("label", p.label), ("dim", p.dim), ("reduction", p.reduction)] {
+            for back in [p.background, p.panel, p.well] {
+                let ratio = contrast(rgb(text), rgb(back));
+                assert!(ratio >= 4.5, "{name} on {back:?}: {ratio:.2}");
+            }
+        }
+    }
+
+    /// The level meters' three colours must stay apart without red-green vision.
+    #[test]
+    fn the_meter_colours_differ_under_colour_vision_deficiency() {
+        let p = &PALETTE;
+        for kind in ["protan", "deutan", "tritan"] {
+            for (a, b) in [(p.accent, p.warn), (p.warn, p.hot), (p.accent, p.hot)] {
+                let d = delta_e(simulate(rgb(a), kind), simulate(rgb(b), kind));
+                assert!(d > 10.0, "{kind}: {a:?} and {b:?} are {d:.1} apart");
+            }
+        }
+    }
 }
