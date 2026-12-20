@@ -3,14 +3,18 @@ use nice_plug_egui::EguiEditorState;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, RwLock};
 
+mod accessibility;
 pub mod colour;
 pub mod dynamics;
 mod editor;
 pub mod filter;
 pub mod gate;
+#[cfg(test)]
+mod host_tests;
 mod presets;
 pub mod stereo;
 pub mod strip;
+pub mod update_check;
 pub mod user_presets;
 
 use dynamics::{gain_to_db, FLOOR_DB};
@@ -174,6 +178,13 @@ pub struct StripParams {
     pub makeup: FloatParam,
     #[id = "comp_auto_makeup"]
     pub auto_makeup: BoolParam,
+    /// How much of the compression to hear, 0 to 100 % (ADR 0023).
+    #[id = "comp_blend"]
+    pub blend: FloatParam,
+    #[id = "comp_two_stage"]
+    pub two_stage: BoolParam,
+    #[id = "comp_rms"]
+    pub rms: BoolParam,
 
     /// Whether the EQ comes before the compressor or after it.
     #[id = "order"]
@@ -320,6 +331,9 @@ impl Default for StripParams {
             release: milliseconds("Release", 200.0, 20.0, 2_000.0),
             makeup: decibels("Makeup", 0.0, -12.0, 24.0),
             auto_makeup: BoolParam::new("Auto makeup", false),
+            blend: percent("Compressor blend", 1.0, 1.0),
+            two_stage: BoolParam::new("Two-stage release", false),
+            rms: BoolParam::new("RMS detector", false),
             order: EnumParam::new("Order", OrderParam::EqThenCompressor),
             colour_on: BoolParam::new("Colour on", true),
             colour_amount: percent("Colour amount", 0.0, 1.0),
@@ -357,6 +371,9 @@ impl StripParams {
             ("Release", compressor && changed(&self.release)),
             ("Makeup", compressor && !self.auto_makeup.value() && changed(&self.makeup)),
             ("Auto makeup", compressor && changed(&self.auto_makeup)),
+            ("Blend", compressor && changed(&self.blend)),
+            ("2-stage", compressor && changed(&self.two_stage)),
+            ("RMS", compressor && changed(&self.rms)),
             ("Order", compressor && eq && changed(&self.order)),
             ("Balance", changed(&self.pan)),
             ("Width", changed(&self.width)),
@@ -378,6 +395,9 @@ impl StripParams {
             release_ms: self.release.value(),
             makeup_db: self.makeup.value(),
             auto_makeup: self.auto_makeup.value(),
+            blend: self.blend.value(),
+            two_stage: self.two_stage.value(),
+            rms: self.rms.value(),
         }
     }
 
@@ -403,6 +423,7 @@ impl StripParams {
             compressor: CompressorSettings {
                 threshold_db: self.threshold.smoothed.next(),
                 makeup_db: self.makeup.smoothed.next(),
+                blend: self.blend.smoothed.next(),
                 ..self.compressor()
             },
             colour_amount: self.colour_amount.smoothed.next(),
@@ -533,8 +554,16 @@ impl Plugin for OpenChannelStrip {
         _aux: &mut AuxiliaryBuffers,
         _context: &mut impl ProcessContext<Self>,
     ) -> ProcessStatus {
+        self.run(buffer);
+        ProcessStatus::Normal
+    }
+}
+
+impl OpenChannelStrip {
+    /// One host block. Apart from `process` so the tests can drive it without a host.
+    fn run(&mut self, buffer: &mut Buffer) {
         let Some(strip) = self.strip.as_mut() else {
-            return ProcessStatus::Normal;
+            return;
         };
         let (params, shared) = (&self.params, &self.shared);
 
@@ -568,7 +597,6 @@ impl Plugin for OpenChannelStrip {
         }
         store_min(&shared.gate_db, gate_db);
         store_min(&shared.compressor_db, compressor_db);
-        ProcessStatus::Normal
     }
 }
 
